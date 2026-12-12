@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "505831389729",
+    "project_id": "nexo-play-3842d",
+    "storage_bucket": "nexo-play-3842d.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:505831389729:android:8cf023a5eacc82abf9c160",
+        "android_client_info": {
+          "package_name": "com.example.nexo_play"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAyXpCB7hXnCoFX4o5LbMrJ6cpbav6bckQ"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
