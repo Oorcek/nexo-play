@@ -60,7 +60,7 @@ class SectionTitle extends StatelessWidget { final String title; const SectionTi
 
 const demoMovies=[('Horizonte Rojo','Acción'),('Misión Final','Suspenso'),('Más allá del mar','Aventura'),('Código Oscuro','Ciencia ficción'),('El último viaje','Drama')];
 const demoSeries=[('Distrito 9','Temporada 1'),('Mundos Ocultos','Temporada 2'),('La señal','Temporada 1'),('Zona Cero','Temporada 3')];
-class PosterRow extends StatelessWidget { final List<(String,String)> items; const PosterRow({super.key,required this.items}); @override Widget build(BuildContext context)=>SizedBox(height:164,child:ListView.separated(padding:const EdgeInsets.symmetric(horizontal:16),scrollDirection:Axis.horizontal,itemCount:items.length,separatorBuilder:(_,__)=>const SizedBox(width:11),itemBuilder:(c,i)=>GestureDetector(onTap:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>DetailScreen(title:items[i].$1,subtitle:items[i].$2))),child:SizedBox(width:112,child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Expanded(child:Container(width:112,decoration:BoxDecoration(borderRadius:BorderRadius.circular(9),gradient:LinearGradient(begin:Alignment.topLeft,end:Alignment.bottomRight,colors:[red.withOpacity(.55),const Color(0xFF252525),const Color(0xFF101010)])),child:const Center(child:Icon(Icons.play_circle_outline,size:38,color:Colors.white70)))),const SizedBox(height:7),Text(items[i].$1,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontWeight:FontWeight.bold)),Text(items[i].$2,style:const TextStyle(color:Colors.white54,fontSize:11))])))));} }
+class PosterRow extends StatelessWidget { final List<(String,String)> items; const PosterRow({super.key,required this.items}); @override Widget build(BuildContext context)=>SizedBox(height:164,child:ListView.separated(padding:const EdgeInsets.symmetric(horizontal:16),scrollDirection:Axis.horizontal,itemCount:items.length,separatorBuilder:(_,__)=>const SizedBox(width:11),itemBuilder:(c,i)=>GestureDetector(onTap:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>DetailScreen(title:items[i].$1,subtitle:items[i].$2))),child:SizedBox(width:112,child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Expanded(child:Container(width:112,decoration:BoxDecoration(borderRadius:BorderRadius.circular(9),gradient:LinearGradient(begin:Alignment.topLeft,end:Alignment.bottomRight,colors:[red.withOpacity(.55),const Color(0xFF252525),const Color(0xFF101010)])),child:const Center(child:Icon(Icons.play_circle_outline,size:38,color:Colors.white70)))),const SizedBox(height:7),Text(items[i].$1,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontWeight:FontWeight.bold)),Text(items[i].$2,style:const TextStyle(color:Colors.white54,fontSize:11))])))));}
 
 class MoviesScreen extends StatelessWidget { const MoviesScreen({super.key}); @override Widget build(BuildContext context)=>CatalogScreen(title:'Películas',subtitle:'Descubre películas para cada momento.',items:demoMovies); }
 class SeriesScreen extends StatelessWidget { const SeriesScreen({super.key}); @override Widget build(BuildContext context)=>CatalogScreen(title:'Series',subtitle:'Temporadas y episodios para disfrutar.',items:demoSeries); }
@@ -73,6 +73,60 @@ class LiveScreen extends StatelessWidget { const LiveScreen({super.key}); final 
 class ProfileScreen extends StatelessWidget { const ProfileScreen({super.key}); @override Widget build(BuildContext context)=>SafeArea(child:ListView(padding:const EdgeInsets.all(18),children:[const Brand(),const SizedBox(height:30),const Text('¿Quién está viendo?',style:TextStyle(fontSize:25,fontWeight:FontWeight.w900)),const SizedBox(height:20),for(final p in ['Alex','Gamer','Niños','Familia'])ListTile(leading:CircleAvatar(backgroundColor:red.withOpacity(.2),child:const Icon(Icons.person,color:red)),title:Text(p),trailing:const Icon(Icons.chevron_right),onTap:()=>_showDemo(context,'Perfil $p'),contentPadding:const EdgeInsets.symmetric(vertical:6)),const Divider(),ListTile(leading:const Icon(Icons.manage_accounts,color:red),title:const Text('Administrar perfiles'),onTap:()=>_showDemo(context,'Administrar perfiles')),ListTile(leading:const Icon(Icons.settings,color:red),title:const Text('Configuración'),onTap:()=>_showDemo(context,'Configuración')),ListTile(leading:const Icon(Icons.admin_panel_settings,color:red),title:const Text('Administración NEXO'),subtitle:const Text('Prototipo privado'),onTap:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>const AdminScreen())))])); }
 
 class SearchScreen extends StatefulWidget { const SearchScreen({super.key}); @override State<SearchScreen> createState()=>_SearchScreenState(); }
-class _SearchScreenState extends State<SearchScreen>{String q='';@override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('Buscar en NEXO PLAY')),body:Padding(padding:const EdgeInsets.all(16),child:Column(children:[TextField(autofocus:true, onChanged:(v)=>setState(()=>q=v),decoration:InputDecoration(hintText:'Películas, series...',prefixIcon:const Icon(Icons.search),filled:true,fillColor:panel,border:OutlineInputBorder(borderRadius:BorderRadius.circular(12),borderSide:BorderSide.none))),const SizedBox(height:18),Expanded(child:ListView(children:[...demoMovies,...demoSeries].where((x)=>q.isEmpty||x.$1.toLowerCase().contains(q.toLowerCase())).map((x)=>ListTile(leading:const Icon(Icons.movie,color:red),title:Text(x.$1),subtitle:Text(x.$2),onTap:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>DetailScreen(title:x.$1,subtitle:x.$2))))).toList())])));}}
+class _SearchScreenState extends State<SearchScreen> {
+  String q = '';
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Buscar en NEXO PLAY')),
+      body: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          children: [
+            TextField(
+              autofocus: true,
+              onChanged: (v) => setState(() => q = v),
+              decoration: InputDecoration(
+                hintText: 'Películas, series...',
+                prefixIcon: const Icon(Icons.search),
+                filled: true,
+                fillColor: panel,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: BorderSide.none,
+                ),
+              ),
+            ),
+            const SizedBox(height: 18),
+            Expanded(
+              child: ListView(
+                children: [...demoMovies, ...demoSeries]
+                    .where((x) =>
+                        q.isEmpty ||
+                        x.$1.toLowerCase().contains(q.toLowerCase()))
+                    .map((x) => ListTile(
+                          leading: const Icon(Icons.movie, color: red),
+                          title: Text(x.$1),
+                          subtitle: Text(x.$2),
+                          onTap: () => Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => DetailScreen(
+                                title: x.$1,
+                                subtitle: x.$2,
+                              ),
+                            ),
+                          ),
+                        ))
+                    .toList(),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
 
 class AdminScreen extends StatelessWidget { const AdminScreen({super.key}); @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('Administración NEXO')),body:ListView(padding:const EdgeInsets.all(18),children:[const Text('Panel de administración',style:TextStyle(fontSize:24,fontWeight:FontWeight.w900)),const Text('Prototipo local: todavía no guarda datos ni administra usuarios reales.',style:TextStyle(color:Colors.white60)),const SizedBox(height:18),for(final item in [('Agregar película',Icons.movie),('Agregar serie',Icons.video_library),('Agregar canal',Icons.live_tv),('Proveedores / SoFast',Icons.cloud_sync),('Categorías',Icons.category),('Estado de reproducción',Icons.monitor_heart)])Card(color:panel,child:ListTile(leading:Icon(item.$2,color:red),title:Text(item.$1),trailing:const Icon(Icons.chevron_right),onTap:()=>_showDemo(context,item.$1))),const SizedBox(height:12),const Text('La conexión de proveedores, autenticación de administrador y almacenamiento seguro se implementarán en la siguiente etapa.',style:TextStyle(color:Colors.white54))])); }
