@@ -1,4 +1,3 @@
-name: nexo_play
 description: Prototipo Android de NEXO PLAY
 publish_to: 'none'
 version: 1.0.0+1
@@ -9,6 +8,8 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  firebase_core: ^5.2.0
 
 flutter:
   uses-material-design: true
+
