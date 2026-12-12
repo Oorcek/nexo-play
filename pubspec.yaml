@@ -1,4 +1,6 @@
-description: Prototipo Android de NEXO PLAY
+
+name: nexo_play
+description: NEXO PLAY - Aplicación de entretenimiento BETA
 publish_to: 'none'
 version: 1.0.0+1
 
@@ -12,4 +14,3 @@ dependencies:
 
 flutter:
   uses-material-design: true
-
