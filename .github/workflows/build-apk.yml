@@ -6,6 +6,10 @@ on:
     branches: [main, master]
   workflow_dispatch:
 
+concurrency:
+  group: nexo-play-android-build
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -14,10 +18,17 @@ jobs:
       - name: Descargar proyecto
         uses: actions/checkout@v4
 
+      - name: Configurar Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
       - name: Instalar Flutter
         uses: subosito/flutter-action@v2
         with:
           channel: stable
+          cache: true
 
       - name: Preparar Android
         run: flutter create --platforms=android --project-name nexo_play .
@@ -68,17 +79,54 @@ jobs:
           app.write_text(a)
           PY
 
-      - name: Instalar dependencias
+      - name: Instalar dependencias Flutter
         run: flutter pub get
 
+      - name: Configurar caché Gradle
+        uses: gradle/actions/setup-gradle@v4
+
       - name: Obtener certificados SHA-1 y SHA-256
+        working-directory: android
+        shell: bash
         run: |
-          cd android
           chmod +x gradlew
-          ./gradlew signingReport
+
+          for attempt in 1 2 3 4 5; do
+            echo "Intento $attempt de 5 para obtener certificados SHA"
+
+            if ./gradlew signingReport; then
+              exit 0
+            fi
+
+            if [ "$attempt" -lt 5 ]; then
+              WAIT=$((attempt * 30))
+              echo "Descarga temporalmente limitada. Esperando ${WAIT} segundos..."
+              sleep "$WAIT"
+            fi
+          done
+
+          echo "No fue posible obtener los certificados después de 5 intentos."
+          exit 1
 
       - name: Compilar APK
-        run: flutter build apk --release
+        shell: bash
+        run: |
+          for attempt in 1 2 3 4 5; do
+            echo "Intento $attempt de 5 para compilar NEXO PLAY"
+
+            if flutter build apk --release; then
+              exit 0
+            fi
+
+            if [ "$attempt" -lt 5 ]; then
+              WAIT=$((attempt * 30))
+              echo "Esperando ${WAIT} segundos antes de reintentar..."
+              sleep "$WAIT"
+            fi
+          done
+
+          echo "No fue posible completar la compilación."
+          exit 1
 
       - name: Guardar APK
         uses: actions/upload-artifact@v4
