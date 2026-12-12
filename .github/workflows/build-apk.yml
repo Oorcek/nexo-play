@@ -1,5 +1,5 @@
 
-name: Build NEXO PLAY APK
+name: Build NEXO PLAY BETA APK
 
 on:
   push:
@@ -22,6 +22,52 @@ jobs:
       - name: Preparar Android
         run: flutter create --platforms=android --project-name nexo_play .
 
+      - name: Configurar Firebase Android
+        run: |
+          mkdir -p android/app
+          cp google-services.json android/app/google-services.json
+
+          python3 - <<'PY'
+          from pathlib import Path
+
+          settings = next(
+              (p for p in [
+                  Path("android/settings.gradle.kts"),
+                  Path("android/settings.gradle")
+              ] if p.exists()), None
+          )
+
+          app = next(
+              (p for p in [
+                  Path("android/app/build.gradle.kts"),
+                  Path("android/app/build.gradle")
+              ] if p.exists()), None
+          )
+
+          if not settings or not app:
+              raise SystemExit("No se encontraron los archivos Gradle de Android")
+
+          s = settings.read_text()
+          a = app.read_text()
+
+          if "com.google.gms.google-services" not in s:
+              if settings.suffix == ".kts":
+                  plugin = '    id("com.google.gms.google-services") version "4.6.0" apply false\n'
+              else:
+                  plugin = '    id "com.google.gms.google-services" version "4.6.0" apply false\n'
+              s = s.replace("plugins {", "plugins {\n" + plugin, 1)
+
+          if "com.google.gms.google-services" not in a:
+              if app.suffix == ".kts":
+                  plugin = '    id("com.google.gms.google-services")\n'
+              else:
+                  plugin = '    id "com.google.gms.google-services"\n'
+              a = a.replace("plugins {", "plugins {\n" + plugin, 1)
+
+          settings.write_text(s)
+          app.write_text(a)
+          PY
+
       - name: Instalar dependencias
         run: flutter pub get
 
@@ -31,5 +77,5 @@ jobs:
       - name: Guardar APK
         uses: actions/upload-artifact@v4
         with:
-          name: nexo-play-1.0-apk
+          name: nexo-play-beta
           path: build/app/outputs/flutter-apk/app-release.apk
