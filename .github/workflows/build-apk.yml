@@ -41,29 +41,37 @@ jobs:
           flutter --version
           java -version
 
-      # Crear Android si todavía no existe
-      - name: Crear carpeta Android
+      # Preparar Gradle
+      - name: Configurar Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.5.0'
+
+      # Generar archivos faltantes sin recrear Android
+      - name: Reparar Gradle Wrapper
         run: |
-          if [ ! -d android ]; then
-            flutter create --platforms=android --project-name nexo_play .
-          fi
+          test -d android
+          cd android
 
-          test -f android/gradlew
-          chmod +x android/gradlew
+          gradle wrapper \
+            --gradle-version 9.5.0 \
+            --distribution-type all
 
-      # Conservar configuración Firebase
+          chmod +x gradlew
+
+          test -f gradlew
+          test -f gradlew.bat
+          test -f gradle/wrapper/gradle-wrapper.jar
+          test -f gradle/wrapper/gradle-wrapper.properties
+
+      # Verificar Firebase
       - name: Configurar Firebase
         run: |
-          mkdir -p android/app
-
-          if [ -f google-services.json ]; then
-            cp google-services.json android/app/google-services.json
-          fi
-
           test -f android/app/google-services.json
+          echo "Firebase encontrado correctamente."
 
-      # Guardar Android permanentemente en GitHub
-      - name: Guardar carpeta Android en repositorio
+      # Guardar archivos Android
+      - name: Guardar Android en GitHub
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -71,32 +79,32 @@ jobs:
           git add android/
 
           if ! git diff --cached --quiet; then
-            git commit -m "Agregar carpeta Android de NEXO PLAY BETA"
+            git commit -m "Reparar Gradle Wrapper NEXO PLAY BETA"
             git push origin "HEAD:${GITHUB_REF_NAME}"
           else
-            echo "La carpeta Android ya está guardada."
+            echo "Android ya está actualizado."
           fi
 
       - name: Instalar dependencias
-        run: |
-          flutter pub get
+        run: flutter pub get
 
-      # Crear certificado para obtener SHA
+      # Crear certificado
       - name: Preparar certificado Android
         run: |
           mkdir -p "$HOME/.config/.android"
           mkdir -p "$HOME/.android"
 
-          keytool -genkeypair -v \
-            -keystore "$HOME/.config/.android/debug.keystore" \
-            -storepass android \
-            -alias AndroidDebugKey \
-            -keypass android \
-            -keyalg RSA \
-            -keysize 2048 \
-            -validity 10000 \
-            -dname "CN=Android Debug,O=Android,C=US" \
-            || true
+          if [ ! -f "$HOME/.config/.android/debug.keystore" ]; then
+            keytool -genkeypair -v \
+              -keystore "$HOME/.config/.android/debug.keystore" \
+              -storepass android \
+              -alias AndroidDebugKey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
 
           cp "$HOME/.config/.android/debug.keystore" \
              "$HOME/.android/debug.keystore"
@@ -108,15 +116,14 @@ jobs:
 
       # Compilar APK
       - name: Compilar NEXO PLAY BETA
-        run: |
-          flutter build apk --release
+        run: flutter build apk --release
 
       - name: Verificar APK
         run: |
           test -f build/app/outputs/flutter-apk/app-release.apk
           ls -lh build/app/outputs/flutter-apk/app-release.apk
 
-      # Publicar APK descargable
+      # Publicar APK
       - name: Publicar APK
         uses: actions/upload-artifact@v4
         with:
