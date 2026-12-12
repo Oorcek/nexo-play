@@ -27,10 +27,31 @@ jobs:
           channel: stable
           cache: true
 
-      - name: Preparar Flutter
+      - name: Verificar proyecto Flutter
+        run: |
+          test -f pubspec.yaml
+          test -f lib/main.dart
+
+      - name: Crear carpeta Android
+        run: |
+          if [ ! -d android ]; then
+            flutter create --platforms=android .
+          fi
+          test -f android/gradlew
+
+      - name: Configurar Firebase
+        run: |
+          if [ -f google-services.json ]; then
+            cp google-services.json android/app/google-services.json
+          else
+            echo "ERROR: No se encontro google-services.json"
+            exit 1
+          fi
+
+      - name: Descargar dependencias
         run: flutter pub get
 
-      - name: Preparar certificado Android Debug
+      - name: Crear certificado Android
         run: |
           mkdir -p "$HOME/.config/.android"
           keytool -genkeypair -v \
@@ -43,17 +64,17 @@ jobs:
             -validity 10000 \
             -dname "CN=Android Debug,O=Android,C=US"
 
-      - name: Obtener huellas SHA-1 y SHA-256
+      - name: Obtener SHA-1 y SHA-256
         run: |
           cd android
           ./gradlew signingReport
 
-      - name: Compilar APK Beta
+      - name: Compilar NEXO PLAY BETA
         run: flutter build apk --release
 
       - name: Guardar APK
         uses: actions/upload-artifact@v4
         with:
-          name: NEXO-PLAY-BETA-APK
+          name: NEXO-PLAY-BETA
           path: build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
