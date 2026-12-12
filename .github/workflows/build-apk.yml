@@ -41,16 +41,31 @@ jobs:
           flutter --version
           java -version
 
-      # Preparar Gradle
+      # Crear local.properties antes de ejecutar Gradle
+      - name: Configurar rutas Flutter y Android
+        run: |
+          FLUTTER_BIN=$(readlink -f "$(command -v flutter)")
+          FLUTTER_ROOT=$(dirname "$(dirname "$FLUTTER_BIN")")
+          ANDROID_SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+
+          test -d "$FLUTTER_ROOT"
+          test -d "$ANDROID_SDK"
+
+          printf 'sdk.dir=%s\nflutter.sdk=%s\n' \
+            "$ANDROID_SDK" "$FLUTTER_ROOT" \
+            > android/local.properties
+
+          cat android/local.properties
+
+      # Configurar Gradle
       - name: Configurar Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '9.5.0'
 
-      # Generar archivos faltantes sin recrear Android
+      # Reparar Gradle Wrapper
       - name: Reparar Gradle Wrapper
         run: |
-          test -d android
           cd android
 
           gradle wrapper \
@@ -64,8 +79,8 @@ jobs:
           test -f gradle/wrapper/gradle-wrapper.jar
           test -f gradle/wrapper/gradle-wrapper.properties
 
-      # Verificar Firebase
-      - name: Configurar Firebase
+      # Comprobar Firebase
+      - name: Verificar Firebase
         run: |
           test -f android/app/google-services.json
           echo "Firebase encontrado correctamente."
@@ -79,12 +94,13 @@ jobs:
           git add android/
 
           if ! git diff --cached --quiet; then
-            git commit -m "Reparar Gradle Wrapper NEXO PLAY BETA"
+            git commit -m "Reparar Android y Gradle Wrapper NEXO PLAY"
             git push origin "HEAD:${GITHUB_REF_NAME}"
           else
             echo "Android ya está actualizado."
           fi
 
+      # Instalar dependencias
       - name: Instalar dependencias
         run: flutter pub get
 
@@ -109,6 +125,7 @@ jobs:
           cp "$HOME/.config/.android/debug.keystore" \
              "$HOME/.android/debug.keystore"
 
+      # Obtener SHA
       - name: Obtener certificados SHA
         run: |
           cd android
@@ -116,8 +133,10 @@ jobs:
 
       # Compilar APK
       - name: Compilar NEXO PLAY BETA
-        run: flutter build apk --release
+        run: |
+          flutter build apk --release
 
+      # Verificar APK
       - name: Verificar APK
         run: |
           test -f build/app/outputs/flutter-apk/app-release.apk
