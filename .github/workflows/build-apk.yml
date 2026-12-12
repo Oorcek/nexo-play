@@ -71,6 +71,12 @@ jobs:
       - name: Instalar dependencias
         run: flutter pub get
 
+      - name: Obtener certificados SHA-1 y SHA-256
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew signingReport
+
       - name: Compilar APK
         run: flutter build apk --release
 
