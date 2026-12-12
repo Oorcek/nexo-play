@@ -79,54 +79,24 @@ jobs:
           app.write_text(a)
           PY
 
-      - name: Instalar dependencias Flutter
+      - name: Instalar dependencias
         run: flutter pub get
 
       - name: Configurar caché Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Obtener certificados SHA-1 y SHA-256
-        working-directory: android
-        shell: bash
-        run: |
-          chmod +x gradlew
-
-          for attempt in 1 2 3 4 5; do
-            echo "Intento $attempt de 5 para obtener certificados SHA"
-
-            if ./gradlew signingReport; then
-              exit 0
-            fi
-
-            if [ "$attempt" -lt 5 ]; then
-              WAIT=$((attempt * 30))
-              echo "Descarga temporalmente limitada. Esperando ${WAIT} segundos..."
-              sleep "$WAIT"
-            fi
-          done
-
-          echo "No fue posible obtener los certificados después de 5 intentos."
-          exit 1
+      - name: Recuperar certificado Android
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: nexo-play-debug-keystore-v1
 
       - name: Compilar APK
-        shell: bash
-        run: |
-          for attempt in 1 2 3 4 5; do
-            echo "Intento $attempt de 5 para compilar NEXO PLAY"
+        run: flutter build apk --release
 
-            if flutter build apk --release; then
-              exit 0
-            fi
-
-            if [ "$attempt" -lt 5 ]; then
-              WAIT=$((attempt * 30))
-              echo "Esperando ${WAIT} segundos antes de reintentar..."
-              sleep "$WAIT"
-            fi
-          done
-
-          echo "No fue posible completar la compilación."
-          exit 1
+      - name: Obtener certificados SHA-1 y SHA-256
+        working-directory: android
+        run: ./gradlew signingReport
 
       - name: Guardar APK
         uses: actions/upload-artifact@v4
