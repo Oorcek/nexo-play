@@ -1,23 +1,19 @@
 
-name: NEXO PLAY BETA - Android APK
+name: Build APK
 
 on:
+  workflow_dispatch:
   push:
     branches:
       - main
-      - master
-  workflow_dispatch:
-
-permissions:
-  contents: read
 
 jobs:
   build:
-    name: Crear APK firmada NEXO PLAY
+    name: Build NEXO PLAY APK
     runs-on: ubuntu-latest
 
     steps:
-      - name: Descargar proyecto
+      - name: Descargar repositorio
         uses: actions/checkout@v4
 
       - name: Configurar Java
@@ -32,31 +28,17 @@ jobs:
           channel: stable
           cache: true
 
-      - name: Verificar proyecto
+      - name: Preparar Android
         run: |
-          test -f pubspec.yaml
-          test -f lib/main.dart
-          test -f android/app/build.gradle.kts
-          flutter --version
-          java -version
-
-      - name: Configurar Android
-        run: |
-          FLUTTER_BIN=$(readlink -f "$(command -v flutter)")
-          FLUTTER_ROOT=$(dirname "$(dirname "$FLUTTER_BIN")")
-          ANDROID_SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
-
-          test -d "$FLUTTER_ROOT"
-          test -d "$ANDROID_SDK"
-
+          test -f android/gradlew
+          chmod +x android/gradlew
           printf 'sdk.dir=%s\nflutter.sdk=%s\n' \
-            "$ANDROID_SDK" "$FLUTTER_ROOT" \
+            "$ANDROID_HOME" \
+            "$(dirname "$(dirname "$(command -v flutter)")")" \
             > android/local.properties
 
-      - name: Verificar Firebase
-        run: |
-          test -f android/app/google-services.json
-          echo "Firebase encontrado."
+      - name: Instalar dependencias
+        run: flutter pub get
 
       - name: Recuperar llave de publicación
         env:
@@ -66,7 +48,6 @@ jobs:
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
         run: |
           set -e
-
           test -n "$KEYSTORE_BASE64"
           test -n "$KEYSTORE_PASSWORD"
           test -n "$KEY_PASSWORD"
@@ -80,58 +61,54 @@ jobs:
             > android/app/nexo-play-release.jks
 
           test -s android/app/nexo-play-release.jks
-
           chmod 600 android/app/nexo-play-release.jks
 
-          keytool -list -v \
+          keytool -list \
             -keystore android/app/nexo-play-release.jks \
             -storepass "$KEYSTORE_PASSWORD" \
-            -alias "$KEY_ALIAS" \
-            > /tmp/nexo-certificate.txt
+            -alias "$KEY_ALIAS"
 
-          echo "Llave de publicación recuperada correctamente."
-
-      - name: Verificar ubicación de la llave
+      - name: Preparar llave de prueba Android
         run: |
-          test -f android/app/nexo-play-release.jks
-          test -s android/app/nexo-play-release.jks
-          echo "Archivo JKS encontrado."
+          mkdir -p "$HOME/.android"
+          if [ ! -f "$HOME/.android/debug.keystore" ]; then
+            keytool -genkeypair -v \
+              -keystore "$HOME/.android/debug.keystore" \
+              -storepass android \
+              -alias AndroidDebugKey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
 
-      - name: Instalar dependencias
-        run: flutter pub get
-
-      - name: Obtener certificados SHA
+      - name: Revisar firmas Android
         working-directory: android
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-        run: |
-          ./gradlew :app:signingReport
+        run: ./gradlew :app:signingReport
 
-      - name: Compilar APK firmada
+      - name: Crear APK firmada
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-        run: |
-          flutter build apk --release
+        run: flutter build apk --release
 
       - name: Verificar APK
         run: |
           APK="build/app/outputs/flutter-apk/app-release.apk"
-
           test -s "$APK"
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)
+          test -n "$APKSIGNER"
+          "$APKSIGNER" verify --verbose "$APK"
 
-          apksigner verify --verbose "$APK"
-
-          echo "APK firmada correctamente."
-          ls -lh "$APK"
-
-      - name: Publicar APK
+      - name: Guardar APK
         uses: actions/upload-artifact@v4
         with:
-          name: NEXO-PLAY-BETA-FIRMADA
+          name: NEXO-PLAY-BETA
           path: build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
-          retention-days: 30
