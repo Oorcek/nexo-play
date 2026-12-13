@@ -9,18 +9,16 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
-    name: Crear Android y compilar APK
+    name: Crear APK firmada NEXO PLAY
     runs-on: ubuntu-latest
 
     steps:
       - name: Descargar proyecto
         uses: actions/checkout@v4
-        with:
-          persist-credentials: true
 
       - name: Configurar Java 21
         uses: actions/setup-java@v4
@@ -38,10 +36,10 @@ jobs:
         run: |
           test -f pubspec.yaml
           test -f lib/main.dart
+          test -f android/app/build.gradle.kts
           flutter --version
           java -version
 
-      # Crear local.properties antes de ejecutar Gradle
       - name: Configurar rutas Flutter y Android
         run: |
           FLUTTER_BIN=$(readlink -f "$(command -v flutter)")
@@ -55,98 +53,64 @@ jobs:
             "$ANDROID_SDK" "$FLUTTER_ROOT" \
             > android/local.properties
 
-          cat android/local.properties
-
-      # Configurar Gradle
-      - name: Configurar Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '9.5.0'
-
-      # Reparar Gradle Wrapper
-      - name: Reparar Gradle Wrapper
-        run: |
-          cd android
-
-          gradle wrapper \
-            --gradle-version 9.5.0 \
-            --distribution-type all
-
-          chmod +x gradlew
-
-          test -f gradlew
-          test -f gradlew.bat
-          test -f gradle/wrapper/gradle-wrapper.jar
-          test -f gradle/wrapper/gradle-wrapper.properties
-
-      # Comprobar Firebase
       - name: Verificar Firebase
         run: |
           test -f android/app/google-services.json
-          echo "Firebase encontrado correctamente."
+          echo "Firebase encontrado."
 
-      # Guardar archivos Android
-      - name: Guardar Android en GitHub
+      - name: Preparar llave de publicación
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          test -n "$KEYSTORE_BASE64"
+          test -n "$KEYSTORE_PASSWORD"
+          test -n "$KEY_PASSWORD"
+          test -n "$KEY_ALIAS"
 
-          git add android/
+          printf '%s' "$KEYSTORE_BASE64" | \
+            base64 --decode > android/app/nexo-play-release.jks
 
-          if ! git diff --cached --quiet; then
-            git commit -m "Reparar Android y Gradle Wrapper NEXO PLAY"
-            git push origin "HEAD:${GITHUB_REF_NAME}"
-          else
-            echo "Android ya está actualizado."
-          fi
+          chmod 600 android/app/nexo-play-release.jks
 
-      # Instalar dependencias
+          keytool -list \
+            -keystore android/app/nexo-play-release.jks \
+            -storepass "$KEYSTORE_PASSWORD" \
+            -alias "$KEY_ALIAS"
+
+          echo "Llave de publicación verificada."
+
+      - name: Obtener certificados SHA
+        working-directory: android
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+        run: |
+          ./gradlew :app:signingReport
+
       - name: Instalar dependencias
         run: flutter pub get
 
-      # Crear certificado
-      - name: Preparar certificado Android
-        run: |
-          mkdir -p "$HOME/.config/.android"
-          mkdir -p "$HOME/.android"
-
-          if [ ! -f "$HOME/.config/.android/debug.keystore" ]; then
-            keytool -genkeypair -v \
-              -keystore "$HOME/.config/.android/debug.keystore" \
-              -storepass android \
-              -alias AndroidDebugKey \
-              -keypass android \
-              -keyalg RSA \
-              -keysize 2048 \
-              -validity 10000 \
-              -dname "CN=Android Debug,O=Android,C=US"
-          fi
-
-          cp "$HOME/.config/.android/debug.keystore" \
-             "$HOME/.android/debug.keystore"
-
-      # Obtener SHA
-      - name: Obtener certificados SHA
-        run: |
-          cd android
-          ./gradlew signingReport
-
-      # Compilar APK
       - name: Compilar NEXO PLAY BETA
-        run: |
-          flutter build apk --release
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+        run: flutter build apk --release
 
-      # Verificar APK
       - name: Verificar APK
         run: |
           test -f build/app/outputs/flutter-apk/app-release.apk
+
           ls -lh build/app/outputs/flutter-apk/app-release.apk
 
-      # Publicar APK
       - name: Publicar APK
         uses: actions/upload-artifact@v4
         with:
-          name: NEXO-PLAY-BETA
+          name: NEXO-PLAY-BETA-FIRMADA
           path: build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
           retention-days: 30
