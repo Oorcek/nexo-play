@@ -10,8 +10,96 @@ const Color panel = Color(0xFF191919);
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await Firebase.initializeApp();
-  runApp(const NexoPlayApp());
+
+  try {
+    await Firebase.initializeApp();
+    runApp(const NexoPlayApp());
+  } catch (e, stackTrace) {
+    debugPrint('ERROR AL INICIAR FIREBASE: $e');
+    debugPrintStack(stackTrace: stackTrace);
+    runApp(StartupErrorApp(error: e.toString()));
+  }
+}
+
+class StartupErrorApp extends StatelessWidget {
+  final String error;
+  const StartupErrorApp({super.key, required this.error});
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData.dark(),
+      home: Scaffold(
+        backgroundColor: bg,
+        body: SafeArea(
+          child: Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  const Text(
+                    'X',
+                    style: TextStyle(
+                      color: red,
+                      fontSize: 75,
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
+                  const Text(
+                    'NEXO PLAY',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 25,
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: 3,
+                    ),
+                  ),
+                  const SizedBox(height: 25),
+                  const Icon(
+                    Icons.warning_amber_rounded,
+                    color: red,
+                    size: 55,
+                  ),
+                  const SizedBox(height: 15),
+                  const Text(
+                    'NO SE PUDO INICIAR NEXO PLAY',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 19,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  const SizedBox(height: 15),
+                  const Text(
+                    'Ocurrió un problema al conectar con Firebase.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: Colors.white70),
+                  ),
+                  const SizedBox(height: 20),
+                  SelectableText(
+                    error,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      color: Colors.orangeAccent,
+                      fontSize: 13,
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                  const Text(
+                    'Comparte este mensaje de error para poder corregirlo.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: Colors.white54),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class NexoPlayApp extends StatelessWidget {
@@ -141,6 +229,20 @@ class AuthGate extends StatelessWidget {
           );
         }
 
+        if (snapshot.hasError) {
+          return Scaffold(
+            body: Center(
+              child: Padding(
+                padding: const EdgeInsets.all(20),
+                child: Text(
+                  'Error de sesión:\n${snapshot.error}',
+                  textAlign: TextAlign.center,
+                ),
+              ),
+            ),
+          );
+        }
+
         if (snapshot.data == null) {
           return const LoginScreen();
         }
@@ -208,10 +310,7 @@ class _LoginScreenState extends State<LoginScreen> {
     try {
       final googleUser = await GoogleSignIn().signIn();
 
-      if (googleUser == null) {
-        if (mounted) setState(() => loading = false);
-        return;
-      }
+      if (googleUser == null) return;
 
       final googleAuth = await googleUser.authentication;
 
@@ -303,8 +402,8 @@ class _LoginScreenState extends State<LoginScreen> {
                   ),
                 ),
                 const SizedBox(height: 18),
-                Row(
-                  children: const [
+                const Row(
+                  children: [
                     Expanded(child: Divider()),
                     Padding(
                       padding: EdgeInsets.symmetric(horizontal: 12),
@@ -539,7 +638,21 @@ class HomeScreen extends StatelessWidget {
       child: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          const Brand(),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Brand(),
+              IconButton(
+                onPressed: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => const SearchScreen(),
+                  ),
+                ),
+                icon: const Icon(Icons.search, size: 28),
+              ),
+            ],
+          ),
           const SizedBox(height: 18),
           Container(
             height: 220,
@@ -926,8 +1039,10 @@ class LiveScreen extends StatelessWidget {
                 Icon(Icons.live_tv, size: 65, color: red),
                 SizedBox(height: 10),
                 Text('REPRODUCTOR EN VIVO'),
-                Text('Señal BETA',
-                    style: TextStyle(color: Colors.white54)),
+                Text(
+                  'Señal BETA',
+                  style: TextStyle(color: Colors.white54),
+                ),
               ],
             ),
           ),
@@ -1143,3 +1258,4 @@ class AdminScreen extends StatelessWidget {
     );
   }
 }
+
