@@ -12,20 +12,7 @@
           "package_name": "com.example.nexo_play"
         }
       },
-      "oauth_client": [
-        {
-          "client_id": "505831389729-rndeb6d9be0hi3rjvh7g1cq98li0sct3.apps.googleusercontent.com",
-          "client_type": 1,
-          "android_info": {
-            "package_name": "com.example.nexo_play",
-            "certificate_hash": "5a83ee3aa5360abe5c3e5f4f5070dae03e961f44"
-          }
-        },
-        {
-          "client_id": "505831389729-9skj0c27fv2l13geo373dctunaobgcsa.apps.googleusercontent.com",
-          "client_type": 3
-        }
-      ],
+      "oauth_client": [],
       "api_key": [
         {
           "current_key": "AIzaSyAyXpCB7hXnCoFX4o5LbMrJ6cpbav6bckQ"
@@ -33,14 +20,10 @@
       ],
       "services": {
         "appinvite_service": {
-          "other_platform_oauth_client": [
-            {
-              "client_id": "505831389729-9skj0c27fv2l13geo373dctunaobgcsa.apps.googleusercontent.com",
-              "client_type": 3
-            }
-          ]
+          "other_platform_oauth_client": []
         }
       }
     }
   ],
   "configuration_version": "1"
+}
