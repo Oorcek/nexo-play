@@ -20,11 +20,11 @@ jobs:
       - name: Descargar proyecto
         uses: actions/checkout@v4
 
-      - name: Configurar Java 21
+      - name: Configurar Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '21'
+          java-version: '17'
 
       - name: Configurar Flutter
         uses: subosito/flutter-action@v2
@@ -40,7 +40,7 @@ jobs:
           flutter --version
           java -version
 
-      - name: Configurar rutas Flutter y Android
+      - name: Configurar Android
         run: |
           FLUTTER_BIN=$(readlink -f "$(command -v flutter)")
           FLUTTER_ROOT=$(dirname "$(dirname "$FLUTTER_BIN")")
@@ -58,29 +58,47 @@ jobs:
           test -f android/app/google-services.json
           echo "Firebase encontrado."
 
-      - name: Preparar llave de publicación
+      - name: Recuperar llave de publicación
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
         run: |
+          set -e
+
           test -n "$KEYSTORE_BASE64"
           test -n "$KEYSTORE_PASSWORD"
           test -n "$KEY_PASSWORD"
           test -n "$KEY_ALIAS"
 
-          printf '%s' "$KEYSTORE_BASE64" | \
-            base64 --decode > android/app/nexo-play-release.jks
+          mkdir -p android/app
+
+          printf '%s' "$KEYSTORE_BASE64" \
+            | tr -d '[:space:]' \
+            | base64 --decode \
+            > android/app/nexo-play-release.jks
+
+          test -s android/app/nexo-play-release.jks
 
           chmod 600 android/app/nexo-play-release.jks
 
-          keytool -list \
+          keytool -list -v \
             -keystore android/app/nexo-play-release.jks \
             -storepass "$KEYSTORE_PASSWORD" \
-            -alias "$KEY_ALIAS"
+            -alias "$KEY_ALIAS" \
+            > /tmp/nexo-certificate.txt
 
-          echo "Llave de publicación verificada."
+          echo "Llave de publicación recuperada correctamente."
+
+      - name: Verificar ubicación de la llave
+        run: |
+          test -f android/app/nexo-play-release.jks
+          test -s android/app/nexo-play-release.jks
+          echo "Archivo JKS encontrado."
+
+      - name: Instalar dependencias
+        run: flutter pub get
 
       - name: Obtener certificados SHA
         working-directory: android
@@ -91,21 +109,24 @@ jobs:
         run: |
           ./gradlew :app:signingReport
 
-      - name: Instalar dependencias
-        run: flutter pub get
-
-      - name: Compilar NEXO PLAY BETA
+      - name: Compilar APK firmada
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-        run: flutter build apk --release
+        run: |
+          flutter build apk --release
 
       - name: Verificar APK
         run: |
-          test -f build/app/outputs/flutter-apk/app-release.apk
+          APK="build/app/outputs/flutter-apk/app-release.apk"
 
-          ls -lh build/app/outputs/flutter-apk/app-release.apk
+          test -s "$APK"
+
+          apksigner verify --verbose "$APK"
+
+          echo "APK firmada correctamente."
+          ls -lh "$APK"
 
       - name: Publicar APK
         uses: actions/upload-artifact@v4
