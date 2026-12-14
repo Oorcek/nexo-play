@@ -213,13 +213,15 @@ String authError(Object error) {
 
 
 Future<void> closeNexoSession() async {
+  // Cerrar primero Firebase para actualizar inmediatamente AuthGate.
+  await FirebaseAuth.instance.signOut();
+
+  // Después cerrar la sesión de Google.
   try {
     await GoogleSignIn().signOut();
   } catch (e) {
     debugPrint('Error al cerrar Google: $e');
   }
-
-  await FirebaseAuth.instance.signOut();
 }
 
 // CONTROL DE SESIÓN
