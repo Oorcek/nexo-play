@@ -12,7 +12,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
   try {
-    await Firebase.initializeApp();
+    await Firebase.initializeApp(options: const FirebaseOptions(apiKey: "AIzaSyAyXpCB7hXnCoFX4o5LbMrJ6cpbav6bckQ", appId: "1:505831389729:android:8cf023a5eacc82abf9c160", messagingSenderId: "505831389729", projectId: "nexo-play-3842d", storageBucket: "nexo-play-3842d.firebasestorage.app"));
     runApp(const NexoPlayApp());
   } catch (e, stackTrace) {
     debugPrint('ERROR AL INICIAR FIREBASE: $e');
