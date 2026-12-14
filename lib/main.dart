@@ -212,11 +212,24 @@ String authError(Object error) {
 }
 
 
-Future<void> closeNexoSession() async {
-  // Cerrar primero Firebase para actualizar inmediatamente AuthGate.
-  await FirebaseAuth.instance.signOut();
+Future<void> closeNexoSession(BuildContext context) async {
+  final navigator = Navigator.of(context, rootNavigator: true);
 
-  // Después cerrar la sesión de Google.
+  try {
+    await FirebaseAuth.instance.signOut();
+
+    // Limpiar todas las pantallas y volver al controlador de sesión.
+    navigator.pushAndRemoveUntil(
+      MaterialPageRoute<void>(
+        builder: (_) => const AuthGate(),
+      ),
+      (route) => false,
+    );
+  } catch (e) {
+    debugPrint('Error al cerrar Firebase: $e');
+    return;
+  }
+
   try {
     await GoogleSignIn().signOut();
   } catch (e) {
@@ -552,7 +565,7 @@ class ProfilePickerScreen extends StatelessWidget {
                 const SizedBox(height: 30),
                 TextButton.icon(
                   onPressed: () async {
-                    await closeNexoSession();
+                    await closeNexoSession(context);
                   },
                   icon: const Icon(Icons.logout, color: red),
                   label: const Text('Cerrar sesión'),
@@ -1331,7 +1344,7 @@ class ProfileScreen extends StatelessWidget {
             leading: const Icon(Icons.logout, color: red),
             title: const Text('Cerrar sesión'),
             onTap: () async {
-              await closeNexoSession();
+              await closeNexoSession(context);
             },
           ),
         ],
