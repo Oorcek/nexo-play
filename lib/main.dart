@@ -825,15 +825,194 @@ class MoviesScreen extends StatelessWidget {
       );
 }
 
+
+const Map<String, List<List<String>>> demoEpisodes = {
+  'Distrito 9': [
+    ['El comienzo', 'Una nueva historia', 'La primera señal'],
+    ['El regreso', 'Nuevos secretos', 'El desenlace'],
+  ],
+  'Mundos Ocultos': [
+    ['El portal', 'El otro mundo', 'La búsqueda'],
+    ['La revelación', 'El encuentro', 'El destino'],
+  ],
+  'La señal': [
+    ['La transmisión', 'Sin respuesta', 'La verdad'],
+  ],
+  'Zona Cero': [
+    ['Punto de partida', 'Alerta máxima', 'La misión'],
+    ['Nuevas pistas', 'El peligro', 'La decisión'],
+    ['Última oportunidad', 'El enfrentamiento', 'El final'],
+  ],
+};
+
 class SeriesScreen extends StatelessWidget {
   const SeriesScreen({super.key});
 
   @override
-  Widget build(BuildContext context) => CatalogScreen(
-        title: 'Series',
-        subtitle: 'Temporadas y episodios para disfrutar.',
-        items: demoSeries,
-      );
+  Widget build(BuildContext context) {
+    return SafeArea(
+      child: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          const Brand(),
+          const SizedBox(height: 22),
+          const Text(
+            'Series',
+            style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900),
+          ),
+          const Text(
+            'Explora temporadas y episodios.',
+            style: TextStyle(color: Colors.white60),
+          ),
+          const SizedBox(height: 18),
+          GridView.builder(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            itemCount: demoSeries.length,
+            gridDelegate:
+                const SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 3,
+              mainAxisSpacing: 14,
+              crossAxisSpacing: 10,
+              childAspectRatio: .62,
+            ),
+            itemBuilder: (context, i) {
+              final item = demoSeries[i];
+              return GestureDetector(
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => SeriesDetailScreen(
+                      title: item.$1,
+                      subtitle: item.$2,
+                      seasons: demoEpisodes[item.$1] ?? const [],
+                    ),
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Container(
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(10),
+                          gradient: const LinearGradient(
+                            colors: [Color(0xFF551016), Color(0xFF202020)],
+                          ),
+                        ),
+                        child: const Center(
+                          child: Icon(Icons.play_circle_outline, size: 40),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      item.$1,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                    Text(
+                      item.$2,
+                      style: const TextStyle(
+                        color: Colors.white54,
+                        fontSize: 11,
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class SeriesDetailScreen extends StatelessWidget {
+  final String title;
+  final String subtitle;
+  final List<List<String>> seasons;
+
+  const SeriesDetailScreen({
+    super.key,
+    required this.title,
+    required this.subtitle,
+    required this.seasons,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Brand()),
+      body: ListView(
+        padding: const EdgeInsets.all(18),
+        children: [
+          Container(
+            height: 210,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(15),
+              gradient: const LinearGradient(
+                colors: [Color(0xFF5B1018), Color(0xFF181818)],
+              ),
+            ),
+            child: const Icon(Icons.live_tv, size: 80),
+          ),
+          const SizedBox(height: 18),
+          Text(
+            title,
+            style: const TextStyle(
+              fontSize: 27,
+              fontWeight: FontWeight.w900,
+            ),
+          ),
+          Text(subtitle, style: const TextStyle(color: Colors.white60)),
+          const SizedBox(height: 12),
+          const Text(
+            'Temporadas y episodios',
+            style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 8),
+          if (seasons.isEmpty)
+            const Text('Todavía no hay episodios agregados.')
+          else
+            ...seasons.asMap().entries.map((season) {
+              return Card(
+                color: panel,
+                child: ExpansionTile(
+                  title: Text('Temporada ${season.key + 1}'),
+                  subtitle: Text('${season.value.length} episodios'),
+                  children: [
+                    ...season.value.asMap().entries.map((episode) {
+                      return ListTile(
+                        leading: const Icon(
+                          Icons.play_circle_outline,
+                          color: red,
+                        ),
+                        title: Text(
+                          'E${episode.key + 1}. ${episode.value}',
+                        ),
+                        subtitle: const Text(
+                          'Enlace autorizado pendiente',
+                          style: TextStyle(color: Colors.white54),
+                        ),
+                        trailing: const Icon(Icons.lock_outline, size: 18),
+                        onTap: () => showDemo(
+                          context,
+                          '$title - Temporada ${season.key + 1}, '
+                          'episodio ${episode.key + 1}',
+                        ),
+                      );
+                    }),
+                  ],
+                ),
+              );
+            }),
+        ],
+      ),
+    );
+  }
 }
 
 class CatalogScreen extends StatelessWidget {
