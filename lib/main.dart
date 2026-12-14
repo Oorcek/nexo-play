@@ -211,6 +211,17 @@ String authError(Object error) {
   return 'Ocurrió un error. Inténtalo nuevamente.';
 }
 
+
+Future<void> closeNexoSession() async {
+  try {
+    await GoogleSignIn().signOut();
+  } catch (e) {
+    debugPrint('Error al cerrar Google: $e');
+  }
+
+  await FirebaseAuth.instance.signOut();
+}
+
 // CONTROL DE SESIÓN
 
 class AuthGate extends StatelessWidget {
@@ -538,7 +549,9 @@ class ProfilePickerScreen extends StatelessWidget {
                 ),
                 const SizedBox(height: 30),
                 TextButton.icon(
-                  onPressed: () => FirebaseAuth.instance.signOut(),
+                  onPressed: () async {
+                    await closeNexoSession();
+                  },
                   icon: const Icon(Icons.logout, color: red),
                   label: const Text('Cerrar sesión'),
                 ),
@@ -1316,7 +1329,7 @@ class ProfileScreen extends StatelessWidget {
             leading: const Icon(Icons.logout, color: red),
             title: const Text('Cerrar sesión'),
             onTap: () async {
-              await FirebaseAuth.instance.signOut();
+              await closeNexoSession();
             },
           ),
         ],

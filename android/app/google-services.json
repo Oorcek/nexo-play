@@ -12,7 +12,36 @@
           "package_name": "com.example.nexo_play"
         }
       },
-      "oauth_client": [],
+      "oauth_client": [
+        {
+          "client_id": "505831389729-arkil7tc4076e7n6emkfq53guot0i500.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.example.nexo_play",
+            "certificate_hash": "650828ccb4a32a403a31214e38d41ec2863e5b36"
+          }
+        },
+        {
+          "client_id": "505831389729-dbp10nk9e5hlf7k27mt454ct69pml1pd.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.example.nexo_play",
+            "certificate_hash": "a11ca4961bf789add0f952704d51b2b6444a0878"
+          }
+        },
+        {
+          "client_id": "505831389729-rndeb6d9be0hi3rjvh7g1cq98li0sct3.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.example.nexo_play",
+            "certificate_hash": "5a83ee3aa5360abe5c3e5f4f5070dae03e961f44"
+          }
+        },
+        {
+          "client_id": "505831389729-9skj0c27fv2l13geo373dctunaobgcsa.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
       "api_key": [
         {
           "current_key": "AIzaSyAyXpCB7hXnCoFX4o5LbMrJ6cpbav6bckQ"
@@ -20,7 +49,12 @@
       ],
       "services": {
         "appinvite_service": {
-          "other_platform_oauth_client": []
+          "other_platform_oauth_client": [
+            {
+              "client_id": "505831389729-9skj0c27fv2l13geo373dctunaobgcsa.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
         }
       }
     }
