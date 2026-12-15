@@ -296,6 +296,7 @@ class AuthGate extends StatelessWidget {
 
 
 
+
 class ServerAccessGate extends StatefulWidget {
   const ServerAccessGate({super.key});
 
@@ -308,6 +309,11 @@ class _ServerAccessGateState extends State<ServerAccessGate> {
   bool accessAllowed = false;
   bool trialActive = false;
   String? errorMessage;
+  DateTime? trialEndsAt;
+  List<Map<String, dynamic>> plans = [];
+
+  static const String apiUrl =
+      'https://nexo-play-api.alexblogs49.workers.dev';
 
   @override
   void initState() {
@@ -331,15 +337,17 @@ class _ServerAccessGateState extends State<ServerAccessGate> {
 
       final token = await user.getIdToken();
       if (token == null || token.isEmpty) {
-        throw Exception('No se pudo obtener el token de acceso.');
+        throw Exception('No se pudo obtener el token.');
       }
 
+      final headers = {
+        'Authorization': 'Bearer $token',
+        'Accept': 'application/json',
+      };
+
       final response = await http.get(
-        Uri.parse('https://nexo-play-api.alexblogs49.workers.dev/api/me'),
-        headers: {
-          'Authorization': 'Bearer $token',
-          'Accept': 'application/json',
-        },
+        Uri.parse('$apiUrl/api/me'),
+        headers: headers,
       ).timeout(const Duration(seconds: 20));
 
       final dynamic data = jsonDecode(response.body);
@@ -350,11 +358,41 @@ class _ServerAccessGateState extends State<ServerAccessGate> {
         throw Exception('El servidor no pudo validar tu cuenta.');
       }
 
+      DateTime? endDate;
+      final rawEnd = data['trial_ends_at'];
+      if (rawEnd is num && rawEnd > 0) {
+        endDate = DateTime.fromMillisecondsSinceEpoch(
+          (rawEnd * 1000).round(),
+        );
+      }
+
+      List<Map<String, dynamic>> loadedPlans = [];
+      try {
+        final plansResponse = await http.get(
+          Uri.parse('$apiUrl/api/plans'),
+          headers: {'Accept': 'application/json'},
+        ).timeout(const Duration(seconds: 15));
+
+        if (plansResponse.statusCode == 200) {
+          final dynamic plansData = jsonDecode(plansResponse.body);
+          if (plansData is Map && plansData['plans'] is List) {
+            loadedPlans = (plansData['plans'] as List)
+                .whereType<Map>()
+                .map((item) => Map<String, dynamic>.from(item))
+                .toList();
+          }
+        }
+      } catch (_) {
+        // La comprobación de acceso sigue siendo válida aunque falle la lista.
+      }
+
       if (!mounted) return;
 
       setState(() {
         accessAllowed = data['access_allowed'] == true;
         trialActive = data['trial_active'] == true;
+        trialEndsAt = endDate;
+        plans = loadedPlans;
         loading = false;
       });
     } catch (_) {
@@ -365,6 +403,212 @@ class _ServerAccessGateState extends State<ServerAccessGate> {
             'No pudimos comprobar tu acceso. Revisa tu conexión e inténtalo de nuevo.';
       });
     }
+  }
+
+  String _priceLabel(dynamic value) {
+    if (value is num && value > 0) {
+      return '\$${value.toStringAsFixed(0)} MXN / mes';
+    }
+    return 'Precio por confirmar';
+  }
+
+  Widget _plansSection() {
+    if (plans.isEmpty) {
+      return const Text(
+        'Los precios de los planes estarán disponibles próximamente.',
+        textAlign: TextAlign.center,
+        style: TextStyle(color: Colors.white70),
+      );
+    }
+
+    return Column(
+      children: plans.map((plan) {
+        final name = plan['name']?.toString() ?? 'Plan';
+        final price = _priceLabel(plan['price_mxn']);
+        final profiles = plan['max_profiles'] ?? '-';
+        final devices = plan['max_devices'] ?? '-';
+
+        return Container(
+          width: double.infinity,
+          margin: const EdgeInsets.only(bottom: 12),
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: const Color(0xFF191919),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: const Color(0xFF383838)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                name,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                price,
+                style: const TextStyle(
+                  color: Color(0xFFE50914),
+                  fontSize: 17,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const SizedBox(height: 5),
+              Text(
+                '$profiles perfiles · $devices dispositivos',
+                style: const TextStyle(color: Colors.white70),
+              ),
+            ],
+          ),
+        );
+      }).toList(),
+    );
+  }
+
+  Widget _trialScreen() {
+    final endLabel = trialEndsAt == null
+        ? 'Consulta la fecha de finalización en tu cuenta.'
+        : 'Tu prueba termina el '
+            '${trialEndsAt!.day.toString().padLeft(2, '0')}/'
+            '${trialEndsAt!.month.toString().padLeft(2, '0')}/'
+            '${trialEndsAt!.year}.';
+
+    return Scaffold(
+      backgroundColor: const Color(0xFF080808),
+      body: SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.all(24),
+          children: [
+            const SizedBox(height: 20),
+            const Icon(
+              Icons.play_circle_fill,
+              color: Color(0xFFE50914),
+              size: 58,
+            ),
+            const SizedBox(height: 16),
+            const Text(
+              'NEXO PLAY',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: Color(0xFFE50914),
+                fontSize: 30,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            const SizedBox(height: 18),
+            const Text(
+              '¡Disfruta 7 días GRATIS!',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: 25,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            const SizedBox(height: 12),
+            const Text(
+              'Tu prueba gratuita está activa. Disfruta NEXO PLAY sin pagar durante estos 7 días.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: Colors.white70, fontSize: 16),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              endLabel,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                color: Colors.white,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 28),
+            const Text(
+              'Después de los 7 días podrás elegir tu suscripción mensual:',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: Colors.white, fontSize: 16),
+            ),
+            const SizedBox(height: 18),
+            _plansSection(),
+            const SizedBox(height: 12),
+            const Text(
+              'No se realizará ningún cobro automático. El pago será por transferencia bancaria y deberá ser aprobado por el administrador.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: Colors.white54, fontSize: 12),
+            ),
+            const SizedBox(height: 24),
+            ElevatedButton(
+              onPressed: () {
+                Navigator.of(context).pushReplacement(
+                  MaterialPageRoute(
+                    builder: (_) => const ProfilePickerScreen(),
+                  ),
+                );
+              },
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFFE50914),
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 15),
+              ),
+              child: const Text('Entrar a NEXO PLAY'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _blockedScreen() {
+    return Scaffold(
+      backgroundColor: const Color(0xFF080808),
+      body: SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.all(24),
+          children: [
+            const Icon(
+              Icons.lock_outline,
+              color: Color(0xFFE50914),
+              size: 54,
+            ),
+            const SizedBox(height: 18),
+            const Text(
+              'Tu prueba gratuita terminó',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: 23,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            const SizedBox(height: 12),
+            const Text(
+              'Elige un plan mensual para continuar. Tu acceso se habilitará después de que el administrador apruebe tu pago.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: Colors.white70),
+            ),
+            const SizedBox(height: 24),
+            _plansSection(),
+            const SizedBox(height: 16),
+            const Text(
+              'El pago se realiza por transferencia bancaria. No hay cobros automáticos.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: Colors.white54, fontSize: 12),
+            ),
+            const SizedBox(height: 20),
+            ElevatedButton(
+              onPressed: _checkAccess,
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFFE50914),
+                foregroundColor: Colors.white,
+              ),
+              child: const Text('Comprobar de nuevo'),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   @override
@@ -397,7 +641,11 @@ class _ServerAccessGateState extends State<ServerAccessGate> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Icon(Icons.wifi_off, color: Color(0xFFE50914), size: 48),
+                const Icon(
+                  Icons.wifi_off,
+                  color: Color(0xFFE50914),
+                  size: 48,
+                ),
                 const SizedBox(height: 16),
                 const Text(
                   'No se pudo verificar el acceso',
@@ -417,10 +665,6 @@ class _ServerAccessGateState extends State<ServerAccessGate> {
                 const SizedBox(height: 22),
                 ElevatedButton(
                   onPressed: _checkAccess,
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFFE50914),
-                    foregroundColor: Colors.white,
-                  ),
                   child: const Text('Volver a intentar'),
                 ),
               ],
@@ -430,57 +674,18 @@ class _ServerAccessGateState extends State<ServerAccessGate> {
       );
     }
 
+    if (accessAllowed && trialActive) {
+      return _trialScreen();
+    }
+
     if (accessAllowed) {
       return const ProfilePickerScreen();
     }
 
-    return Scaffold(
-      backgroundColor: const Color(0xFF080808),
-      body: Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Icon(
-                Icons.lock_outline,
-                color: Color(0xFFE50914),
-                size: 54,
-              ),
-              const SizedBox(height: 18),
-              Text(
-                trialActive
-                    ? 'Tu prueba gratuita está pendiente de validación.'
-                    : 'Tu acceso no está activo.',
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 21,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              const SizedBox(height: 12),
-              const Text(
-                'Para continuar, necesitas una prueba vigente o una suscripción activa.',
-                textAlign: TextAlign.center,
-                style: TextStyle(color: Colors.white70),
-              ),
-              const SizedBox(height: 22),
-              ElevatedButton(
-                onPressed: _checkAccess,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFFE50914),
-                  foregroundColor: Colors.white,
-                ),
-                child: const Text('Comprobar de nuevo'),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
+    return _blockedScreen();
   }
 }
+
 
 
 // VERIFICACIÓN OBLIGATORIA DE CORREO
