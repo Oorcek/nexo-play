@@ -1,7 +1,10 @@
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 
 const Color red = Color(0xFFE50914);
@@ -285,8 +288,196 @@ class AuthGate extends StatelessWidget {
           );
         }
 
-        return const ProfilePickerScreen();
+        return const ServerAccessGate();
       },
+    );
+  }
+}
+
+
+
+class ServerAccessGate extends StatefulWidget {
+  const ServerAccessGate({super.key});
+
+  @override
+  State<ServerAccessGate> createState() => _ServerAccessGateState();
+}
+
+class _ServerAccessGateState extends State<ServerAccessGate> {
+  bool loading = true;
+  bool accessAllowed = false;
+  bool trialActive = false;
+  String? errorMessage;
+
+  @override
+  void initState() {
+    super.initState();
+    _checkAccess();
+  }
+
+  Future<void> _checkAccess() async {
+    if (!mounted) return;
+
+    setState(() {
+      loading = true;
+      errorMessage = null;
+    });
+
+    try {
+      final user = FirebaseAuth.instance.currentUser;
+      if (user == null) {
+        throw Exception('No hay una sesión iniciada.');
+      }
+
+      final token = await user.getIdToken();
+      if (token == null || token.isEmpty) {
+        throw Exception('No se pudo obtener el token de acceso.');
+      }
+
+      final response = await http.get(
+        Uri.parse('https://nexo-play-api.alexblogs49.workers.dev/api/me'),
+        headers: {
+          'Authorization': 'Bearer $token',
+          'Accept': 'application/json',
+        },
+      ).timeout(const Duration(seconds: 20));
+
+      final dynamic data = jsonDecode(response.body);
+
+      if (response.statusCode != 200 ||
+          data is! Map ||
+          data['access_allowed'] is! bool) {
+        throw Exception('El servidor no pudo validar tu cuenta.');
+      }
+
+      if (!mounted) return;
+
+      setState(() {
+        accessAllowed = data['access_allowed'] == true;
+        trialActive = data['trial_active'] == true;
+        loading = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        loading = false;
+        errorMessage =
+            'No pudimos comprobar tu acceso. Revisa tu conexión e inténtalo de nuevo.';
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (loading) {
+      return const Scaffold(
+        backgroundColor: Color(0xFF080808),
+        body: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              CircularProgressIndicator(color: Color(0xFFE50914)),
+              SizedBox(height: 18),
+              Text(
+                'Comprobando tu cuenta...',
+                style: TextStyle(color: Colors.white),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    if (errorMessage != null) {
+      return Scaffold(
+        backgroundColor: const Color(0xFF080808),
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.wifi_off, color: Color(0xFFE50914), size: 48),
+                const SizedBox(height: 16),
+                const Text(
+                  'No se pudo verificar el acceso',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 21,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  errorMessage!,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: Colors.white70),
+                ),
+                const SizedBox(height: 22),
+                ElevatedButton(
+                  onPressed: _checkAccess,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFFE50914),
+                    foregroundColor: Colors.white,
+                  ),
+                  child: const Text('Volver a intentar'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    if (accessAllowed) {
+      return const ProfilePickerScreen();
+    }
+
+    return Scaffold(
+      backgroundColor: const Color(0xFF080808),
+      body: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(
+                Icons.lock_outline,
+                color: Color(0xFFE50914),
+                size: 54,
+              ),
+              const SizedBox(height: 18),
+              Text(
+                trialActive
+                    ? 'Tu prueba gratuita está pendiente de validación.'
+                    : 'Tu acceso no está activo.',
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 21,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const SizedBox(height: 12),
+              const Text(
+                'Para continuar, necesitas una prueba vigente o una suscripción activa.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Colors.white70),
+              ),
+              const SizedBox(height: 22),
+              ElevatedButton(
+                onPressed: _checkAccess,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFFE50914),
+                  foregroundColor: Colors.white,
+                ),
+                child: const Text('Comprobar de nuevo'),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
