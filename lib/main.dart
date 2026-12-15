@@ -245,7 +245,7 @@ class AuthGate extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return StreamBuilder<User?>(
-      stream: FirebaseAuth.instance.authStateChanges(),
+      stream: FirebaseAuth.instance.userChanges(),
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
           return const Scaffold(
@@ -269,12 +269,222 @@ class AuthGate extends StatelessWidget {
           );
         }
 
-        if (snapshot.data == null) {
+        final user = snapshot.data;
+
+        if (user == null) {
           return const LoginScreen();
+        }
+
+        final isGoogleUser = user.providerData.any(
+          (provider) => provider.providerId == 'google.com',
+        );
+
+        if (!isGoogleUser && !user.emailVerified) {
+          return EmailVerificationScreen(
+            email: user.email ?? '',
+          );
         }
 
         return const ProfilePickerScreen();
       },
+    );
+  }
+}
+
+
+// VERIFICACIÓN OBLIGATORIA DE CORREO
+
+class EmailVerificationScreen extends StatefulWidget {
+  final String email;
+
+  const EmailVerificationScreen({
+    super.key,
+    required this.email,
+  });
+
+  @override
+  State<EmailVerificationScreen> createState() =>
+      _EmailVerificationScreenState();
+}
+
+class _EmailVerificationScreenState
+    extends State<EmailVerificationScreen> {
+  bool sending = false;
+  bool checking = false;
+
+  Future<void> resendVerification() async {
+    final user = FirebaseAuth.instance.currentUser;
+
+    if (user == null) return;
+
+    setState(() => sending = true);
+
+    try {
+      await user.sendEmailVerification();
+
+      if (mounted) {
+        showMessage(context, 'Correo de verificación enviado.');
+      }
+    } catch (e) {
+      if (mounted) showMessage(context, authError(e));
+    } finally {
+      if (mounted) setState(() => sending = false);
+    }
+  }
+
+  Future<void> checkVerification() async {
+    final user = FirebaseAuth.instance.currentUser;
+
+    if (user == null) return;
+
+    setState(() => checking = true);
+
+    try {
+      await user.reload();
+
+      final refreshedUser = FirebaseAuth.instance.currentUser;
+
+      if (refreshedUser?.emailVerified == true) {
+        if (mounted) {
+          showMessage(
+            context,
+            'Correo verificado. Ya puedes entrar a NEXO PLAY.',
+          );
+        }
+      } else {
+        if (mounted) {
+          showMessage(
+            context,
+            'Todavía no aparece verificado. Revisa tu correo.',
+          );
+        }
+      }
+    } catch (e) {
+      if (mounted) showMessage(context, authError(e));
+    } finally {
+      if (mounted) setState(() => checking = false);
+    }
+  }
+
+  Future<void> logout() async {
+    try {
+      await FirebaseAuth.instance.signOut();
+    } catch (e) {
+      if (mounted) showMessage(context, authError(e));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: bg,
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(26),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                const Text(
+                  'X',
+                  style: TextStyle(
+                    color: red,
+                    fontSize: 85,
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
+                const Text(
+                  'NEXO PLAY',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 27,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: 3,
+                  ),
+                ),
+                const SizedBox(height: 35),
+                const Icon(
+                  Icons.mark_email_unread_outlined,
+                  color: red,
+                  size: 75,
+                ),
+                const SizedBox(height: 22),
+                const Text(
+                  'VERIFICA TU CORREO',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 22,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(height: 15),
+                const Text(
+                  'Te enviamos un enlace de verificación. '
+                  'Abre tu correo y confirma tu cuenta '
+                  'para continuar.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: Colors.white70,
+                    fontSize: 15,
+                  ),
+                ),
+                const SizedBox(height: 15),
+                Text(
+                  widget.email,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    color: red,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(height: 30),
+                SizedBox(
+                  width: double.infinity,
+                  height: 52,
+                  child: ElevatedButton(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: red,
+                      foregroundColor: Colors.white,
+                    ),
+                    onPressed: checking ? null : checkVerification,
+                    child: checking
+                        ? const CircularProgressIndicator(
+                            color: Colors.white,
+                          )
+                        : const Text('YA VERIFIQUÉ MI CORREO'),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                SizedBox(
+                  width: double.infinity,
+                  height: 52,
+                  child: OutlinedButton(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: Colors.white,
+                      side: const BorderSide(color: red),
+                    ),
+                    onPressed: sending ? null : resendVerification,
+                    child: sending
+                        ? const CircularProgressIndicator(
+                            color: red,
+                          )
+                        : const Text('REENVIAR CORREO'),
+                  ),
+                ),
+                const SizedBox(height: 15),
+                TextButton(
+                  onPressed: logout,
+                  child: const Text(
+                    'Cerrar sesión',
+                    style: TextStyle(color: Colors.white70),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -313,15 +523,48 @@ class _LoginScreenState extends State<LoginScreen> {
 
     try {
       if (registering) {
-        await FirebaseAuth.instance.createUserWithEmailAndPassword(
+        final credential =
+            await FirebaseAuth.instance.createUserWithEmailAndPassword(
           email: email.text.trim(),
           password: password.text,
         );
+
+        await credential.user?.sendEmailVerification();
+
+        await FirebaseAuth.instance.signOut();
+
+        if (mounted) {
+          setState(() => registering = false);
+          showMessage(
+            context,
+            'Cuenta creada. Revisa tu correo y verifícala antes de iniciar sesión.',
+          );
+        }
       } else {
-        await FirebaseAuth.instance.signInWithEmailAndPassword(
+        final credential =
+            await FirebaseAuth.instance.signInWithEmailAndPassword(
           email: email.text.trim(),
           password: password.text,
         );
+
+        await credential.user?.reload();
+
+        final currentUser = FirebaseAuth.instance.currentUser;
+
+        if (currentUser != null &&
+            !currentUser.emailVerified &&
+            !currentUser.providerData.any(
+              (provider) => provider.providerId == 'google.com',
+            )) {
+          await FirebaseAuth.instance.signOut();
+
+          if (mounted) {
+            showMessage(
+              context,
+              'Debes verificar tu correo antes de entrar.',
+            );
+          }
+        }
       }
     } catch (e) {
       if (mounted) showMessage(context, authError(e));
