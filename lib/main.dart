@@ -531,13 +531,10 @@ class _LoginScreenState extends State<LoginScreen> {
 
         await credential.user?.sendEmailVerification();
 
-        await FirebaseAuth.instance.signOut();
-
         if (mounted) {
-          setState(() => registering = false);
           showMessage(
             context,
-            'Cuenta creada. Revisa tu correo y verifícala antes de iniciar sesión.',
+            'Cuenta creada. Revisa tu correo para verificarlo.',
           );
         }
       } else {
@@ -551,20 +548,9 @@ class _LoginScreenState extends State<LoginScreen> {
 
         final currentUser = FirebaseAuth.instance.currentUser;
 
-        if (currentUser != null &&
-            !currentUser.emailVerified &&
-            !currentUser.providerData.any(
-              (provider) => provider.providerId == 'google.com',
-            )) {
-          await FirebaseAuth.instance.signOut();
-
-          if (mounted) {
-            showMessage(
-              context,
-              'Debes verificar tu correo antes de entrar.',
-            );
-          }
-        }
+        // AuthGate mostrará la pantalla de verificación
+        // si el correo todavía no está verificado.
+        // No cerrar la sesión del usuario.
       }
     } catch (e) {
       if (mounted) showMessage(context, authError(e));
