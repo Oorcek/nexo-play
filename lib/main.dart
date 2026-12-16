@@ -1108,96 +1108,553 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 }
 
-// SELECCIÓN DE PERFILES
 
-class ProfilePickerScreen extends StatelessWidget {
+// SELECCIÓN DE PERFILES
+class ProfilePickerScreen extends StatefulWidget {
   const ProfilePickerScreen({super.key});
 
-  final profiles = const [
-    ('Alex', Icons.person, red),
-    ('Gamer', Icons.sports_esports, Colors.blue),
-    ('Niños', Icons.child_care, Colors.orange),
-    ('Familia', Icons.family_restroom, Colors.purple),
+  @override
+  State<ProfilePickerScreen> createState() =>
+      _ProfilePickerScreenState();
+}
+
+class _ProfilePickerScreenState extends State<ProfilePickerScreen> {
+  static const String apiUrl =
+      'https://nexo-play-api.alexblogs49.workers.dev';
+
+  bool loading = true;
+  bool saving = false;
+  String? errorMessage;
+
+  List<Map<String, dynamic>> profiles = [];
+
+  static const Map<String, IconData> avatars = {
+    'person': Icons.person,
+    'sports_esports': Icons.sports_esports,
+    'child_care': Icons.child_care,
+    'family_restroom': Icons.family_restroom,
+    'pets': Icons.pets,
+    'star': Icons.star,
+  };
+
+  static const List<Color> avatarColors = [
+    red,
+    Colors.blue,
+    Colors.orange,
+    Colors.purple,
+    Colors.teal,
+    Colors.pink,
   ];
+
+  @override
+  void initState() {
+    super.initState();
+    _loadProfiles();
+  }
+
+  Future<Map<String, dynamic>> _request(
+    String method,
+    String path, {
+    Map<String, dynamic>? payload,
+  }) async {
+    final user = FirebaseAuth.instance.currentUser;
+
+    if (user == null) {
+      throw Exception('No hay una sesión iniciada.');
+    }
+
+    final token = await user.getIdToken();
+
+    if (token == null || token.isEmpty) {
+      throw Exception('No se pudo obtener el token de Firebase.');
+    }
+
+    final uri = Uri.parse('$apiUrl$path');
+
+    final headers = {
+      'Authorization': 'Bearer $token',
+      'Accept': 'application/json',
+      'Content-Type': 'application/json',
+    };
+
+    late http.Response response;
+
+    if (method == 'GET') {
+      response = await http.get(uri, headers: headers)
+          .timeout(const Duration(seconds: 20));
+    } else if (method == 'POST') {
+      response = await http.post(
+        uri,
+        headers: headers,
+        body: jsonEncode(payload ?? {}),
+      ).timeout(const Duration(seconds: 20));
+    } else if (method == 'PATCH') {
+      response = await http.patch(
+        uri,
+        headers: headers,
+        body: jsonEncode(payload ?? {}),
+      ).timeout(const Duration(seconds: 20));
+    } else {
+      throw Exception('Método no permitido.');
+    }
+
+    final dynamic decoded = jsonDecode(response.body);
+
+    if (decoded is! Map) {
+      throw Exception('Respuesta inválida del servidor.');
+    }
+
+    final data = Map<String, dynamic>.from(decoded);
+
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw Exception(
+        data['error']?.toString() ??
+        data['message']?.toString() ??
+        'Error del servidor (${response.statusCode}).',
+      );
+    }
+
+    return data;
+  }
+
+  Future<void> _loadProfiles() async {
+    if (!mounted) return;
+
+    setState(() {
+      loading = true;
+      errorMessage = null;
+    });
+
+    try {
+      var data = await _request('GET', '/api/profiles');
+
+      var list = data['profiles'];
+
+      if (list is! List) {
+        throw Exception('El servidor no devolvió la lista de perfiles.');
+      }
+
+      if (list.isEmpty) {
+        await _request(
+          'POST',
+          '/api/profiles',
+          payload: {
+            'name': 'Usuario',
+            'avatar': 'person',
+            'is_child': false,
+          },
+        );
+
+        data = await _request('GET', '/api/profiles');
+        list = data['profiles'];
+
+        if (list is! List) {
+          throw Exception('No se pudo crear el perfil inicial.');
+        }
+      }
+
+      final loaded = list
+          .whereType<Map>()
+          .map((item) => Map<String, dynamic>.from(item))
+          .toList();
+
+      if (!mounted) return;
+
+      setState(() {
+        profiles = loaded;
+        loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+
+      setState(() {
+        loading = false;
+        errorMessage = e.toString().replaceFirst('Exception: ', '');
+      });
+    }
+  }
+
+  Future<void> _editProfile({
+    Map<String, dynamic>? profile,
+  }) async {
+    if (saving) return;
+
+    final editing = profile != null;
+    final controller = TextEditingController(
+      text: editing ? profile['name']?.toString() ?? '' : '',
+    );
+
+    String selectedAvatar =
+        editing ? profile['avatar']?.toString() ?? 'person' : 'person';
+
+    if (!avatars.containsKey(selectedAvatar)) {
+      selectedAvatar = 'person';
+    }
+
+    final result = await showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (dialogContext) {
+        return StatefulBuilder(
+          builder: (context, refreshDialog) {
+            return AlertDialog(
+              backgroundColor: panel,
+              title: Text(
+                editing ? 'Editar perfil' : 'Agregar perfil',
+                style: const TextStyle(color: Colors.white),
+              ),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: controller,
+                    maxLength: 30,
+                    style: const TextStyle(color: Colors.white),
+                    decoration: const InputDecoration(
+                      labelText: 'Nombre del perfil',
+                      labelStyle: TextStyle(color: Colors.white70),
+                    ),
+                  ),
+                  const SizedBox(height: 15),
+                  const Text(
+                    'Selecciona un avatar',
+                    style: TextStyle(color: Colors.white70),
+                  ),
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 12,
+                    runSpacing: 12,
+                    children: avatars.entries.map((entry) {
+                      final selected = selectedAvatar == entry.key;
+                      final index =
+                          avatars.keys.toList().indexOf(entry.key);
+
+                      return GestureDetector(
+                        onTap: () {
+                          refreshDialog(() {
+                            selectedAvatar = entry.key;
+                          });
+                        },
+                        child: CircleAvatar(
+                          radius: 25,
+                          backgroundColor:
+                              avatarColors[index].withOpacity(.25),
+                          child: Icon(
+                            entry.value,
+                            color: selected
+                                ? red
+                                : avatarColors[index],
+                            size: 27,
+                          ),
+                        ),
+                      );
+                    }).toList(),
+                  ),
+                ],
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(dialogContext),
+                  child: const Text('Cancelar'),
+                ),
+                ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: red,
+                  ),
+                  onPressed: () {
+                    final name = controller.text.trim();
+
+                    if (name.isEmpty) return;
+
+                    Navigator.pop(dialogContext, {
+                      'name': name,
+                      'avatar': selectedAvatar,
+                    });
+                  },
+                  child: const Text('Guardar'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+
+    controller.dispose();
+
+    if (result == null || !mounted) return;
+
+    await _saveProfile(
+      profile: profile,
+      name: result['name'] as String,
+      avatar: result['avatar'] as String,
+    );
+  }
+
+  Future<void> _saveProfile({
+    Map<String, dynamic>? profile,
+    required String name,
+    required String avatar,
+  }) async {
+    if (saving) return;
+
+    setState(() => saving = true);
+
+    try {
+      final payload = {
+        'name': name,
+        'avatar': avatar,
+        'is_child': profile?['is_child'] == true ||
+            profile?['is_child'] == 1,
+      };
+
+      if (profile == null) {
+        await _request(
+          'POST',
+          '/api/profiles',
+          payload: payload,
+        );
+      } else {
+        final id = profile['id']?.toString();
+
+        if (id == null || id.isEmpty) {
+          throw Exception('El perfil no tiene identificador.');
+        }
+
+        await _request(
+          'PATCH',
+          '/api/profiles/${Uri.encodeComponent(id)}',
+          payload: payload,
+        );
+      }
+
+      await _loadProfiles();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              e.toString().replaceFirst('Exception: ', ''),
+            ),
+            backgroundColor: red,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => saving = false);
+      }
+    }
+  }
+
+  void _selectProfile(Map<String, dynamic> profile) {
+    final name = profile['name']?.toString() ?? 'Usuario';
+
+    Navigator.pushReplacement(
+      context,
+      MaterialPageRoute(
+        builder: (_) => MainShell(profile: name),
+      ),
+    );
+  }
+
+  Widget _profileCard(Map<String, dynamic> profile, int index) {
+    final avatar = profile['avatar']?.toString() ?? 'person';
+    final icon = avatars[avatar] ?? Icons.person;
+    final color = avatarColors[index % avatarColors.length];
+    final name = profile['name']?.toString() ?? 'Usuario';
+
+    return SizedBox(
+      width: 125,
+      child: Column(
+        children: [
+          Stack(
+            clipBehavior: Clip.none,
+            children: [
+              GestureDetector(
+                onTap: () => _selectProfile(profile),
+                child: Container(
+                  width: 100,
+                  height: 100,
+                  decoration: BoxDecoration(
+                    color: color.withOpacity(.18),
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(
+                      color: color,
+                      width: 2,
+                    ),
+                  ),
+                  child: Icon(
+                    icon,
+                    color: color,
+                    size: 52,
+                  ),
+                ),
+              ),
+              Positioned(
+                right: -8,
+                top: -8,
+                child: IconButton(
+                  onPressed: saving
+                      ? null
+                      : () => _editProfile(profile: profile),
+                  icon: const Icon(
+                    Icons.edit,
+                    color: Colors.white,
+                    size: 19,
+                  ),
+                  style: IconButton.styleFrom(
+                    backgroundColor: red,
+                    minimumSize: const Size(32, 32),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Text(
+            name,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              fontWeight: FontWeight.bold,
+              color: Colors.white,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: SafeArea(
-        child: Center(
-          child: Padding(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                const Brand(),
-                const SizedBox(height: 35),
-                const Text(
-                  '¿Quién está viendo?',
-                  style: TextStyle(
-                    fontSize: 25,
-                    fontWeight: FontWeight.w900,
-                  ),
-                ),
-                const SizedBox(height: 25),
-                Wrap(
-                  alignment: WrapAlignment.center,
-                  spacing: 20,
-                  runSpacing: 22,
-                  children: [
-                    for (final p in profiles)
-                      GestureDetector(
-                        onTap: () => Navigator.pushReplacement(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) => MainShell(profile: p.$1),
-                          ),
-                        ),
-                        child: SizedBox(
-                          width: 125,
-                          child: Column(
-                            children: [
-                              Container(
-                                width: 105,
-                                height: 105,
-                                decoration: BoxDecoration(
-                                  color: p.$3.withOpacity(.2),
-                                  borderRadius: BorderRadius.circular(17),
-                                  border: Border.all(
-                                    color: p.$3,
-                                    width: 2,
-                                  ),
-                                ),
-                                child: Icon(
-                                  p.$2,
-                                  color: p.$3,
-                                  size: 53,
-                                ),
-                              ),
-                              const SizedBox(height: 10),
-                              Text(
-                                p.$1,
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                            ],
-                          ),
+      backgroundColor: bg,
+      body: Container(
+        width: double.infinity,
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              Color(0xFF292020),
+              Color(0xFF101010),
+              bg,
+            ],
+          ),
+        ),
+        child: SafeArea(
+          child: loading
+              ? const Center(
+                  child: CircularProgressIndicator(color: red),
+                )
+              : errorMessage != null
+                  ? Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(
+                              Icons.cloud_off,
+                              color: red,
+                              size: 45,
+                            ),
+                            const SizedBox(height: 15),
+                            Text(
+                              errorMessage!,
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(color: Colors.white),
+                            ),
+                            const SizedBox(height: 15),
+                            ElevatedButton(
+                              onPressed: _loadProfiles,
+                              child: const Text('Reintentar'),
+                            ),
+                          ],
                         ),
                       ),
-                  ],
-                ),
-                const SizedBox(height: 30),
-                TextButton.icon(
-                  onPressed: () async {
-                    await closeNexoSession(context);
-                  },
-                  icon: const Icon(Icons.logout, color: red),
-                  label: const Text('Cerrar sesión'),
-                ),
-              ],
-            ),
-          ),
+                    )
+                  : Column(
+                      children: [
+                        const SizedBox(height: 25),
+                        const Brand(),
+                        const Spacer(),
+                        const Text(
+                          '¿Quién está viendo?',
+                          style: TextStyle(
+                            fontSize: 25,
+                            fontWeight: FontWeight.w900,
+                            color: Colors.white,
+                          ),
+                        ),
+                        const SizedBox(height: 30),
+                        Wrap(
+                          alignment: WrapAlignment.center,
+                          spacing: 20,
+                          runSpacing: 25,
+                          children: [
+                            for (int i = 0; i < profiles.length; i++)
+                              _profileCard(profiles[i], i),
+                            if (profiles.length < 4)
+                              SizedBox(
+                                width: 125,
+                                child: Column(
+                                  children: [
+                                    GestureDetector(
+                                      onTap: saving
+                                          ? null
+                                          : () => _editProfile(),
+                                      child: Container(
+                                        width: 100,
+                                        height: 100,
+                                        decoration: BoxDecoration(
+                                          color: panel,
+                                          borderRadius:
+                                              BorderRadius.circular(18),
+                                          border: Border.all(
+                                            color: Colors.white54,
+                                            width: 1.5,
+                                          ),
+                                        ),
+                                        child: const Icon(
+                                          Icons.add,
+                                          color: Colors.white,
+                                          size: 48,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(height: 10),
+                                    const Text(
+                                      'Agregar perfil',
+                                      style: TextStyle(
+                                        color: Colors.white,
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                          ],
+                        ),
+                        const Spacer(),
+                        if (saving)
+                          const Padding(
+                            padding: EdgeInsets.all(8),
+                            child: CircularProgressIndicator(color: red),
+                          ),
+                        TextButton.icon(
+                          onPressed: () async {
+                            await closeNexoSession(context);
+                          },
+                          icon: const Icon(Icons.logout, color: red),
+                          label: const Text(
+                            'Cerrar sesión',
+                            style: TextStyle(color: Colors.white70),
+                          ),
+                        ),
+                        const SizedBox(height: 15),
+                      ],
+                    ),
         ),
       ),
     );
