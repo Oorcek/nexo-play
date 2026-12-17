@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:video_player/video_player.dart';
 import 'package:http/http.dart' as http;
 import 'package:firebase_core/firebase_core.dart';
@@ -3318,7 +3319,39 @@ class AdminScreen extends StatelessWidget {
             style: TextStyle(color: Colors.white60),
           ),
           const SizedBox(height: 18),
-          for (final item in items)
+          Card(
+        color: panel,
+        child: ListTile(
+          leading: const Icon(Icons.copy, color: red),
+          title: const Text('Copiar token Firebase'),
+          subtitle: const Text('Herramienta temporal'),
+          onTap: () async {
+            try {
+              final user = FirebaseAuth.instance.currentUser;
+              if (user == null) {
+                throw Exception('No hay sesión iniciada.');
+              }
+              final token = await user.getIdToken(true);
+              if (token == null || token.isEmpty) {
+                throw Exception('No se pudo obtener el token.');
+              }
+              await Clipboard.setData(ClipboardData(text: token));
+              if (context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('Token copiado.')),
+                );
+              }
+            } catch (e) {
+              if (context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text('Error al obtener token: $e')),
+                );
+              }
+            }
+          },
+        ),
+      ),
+      for (final item in items)
             Card(
               color: panel,
               child: ListTile(
