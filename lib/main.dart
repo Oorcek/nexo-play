@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:video_player/video_player.dart';
 import 'package:http/http.dart' as http;
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -10,6 +11,78 @@ import 'package:google_sign_in/google_sign_in.dart';
 const Color red = Color(0xFFE50914);
 const Color bg = Color(0xFF080808);
 const Color panel = Color(0xFF191919);
+
+class NexoCatalogApi {
+  static const String baseUrl =
+      'https://nexo-play-api.alexblogs49.workers.dev';
+
+  static Map<String, dynamic>? _cachedCatalog;
+  static Future<Map<String, dynamic>>? _loadingCatalog;
+
+  static Future<Map<String, dynamic>> fetch({
+    bool refresh = false,
+  }) {
+    if (refresh) _cachedCatalog = null;
+
+    if (_cachedCatalog != null) {
+      return Future.value(_cachedCatalog);
+    }
+
+    return _loadingCatalog ??= _downloadCatalog()
+        .then((data) {
+          _cachedCatalog = data;
+          return data;
+        })
+        .whenComplete(() {
+          _loadingCatalog = null;
+        });
+  }
+
+  static Future<Map<String, dynamic>> _downloadCatalog() async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) {
+      throw Exception('Inicia sesión para consultar el catálogo.');
+    }
+
+    final token = await user.getIdToken();
+    if (token == null || token.isEmpty) {
+      throw Exception('No se pudo obtener el token de Firebase.');
+    }
+
+    final response = await http
+        .get(
+          Uri.parse('$baseUrl/api/catalog'),
+          headers: {
+            'Authorization': 'Bearer $token',
+            'Accept': 'application/json',
+          },
+        )
+        .timeout(const Duration(seconds: 25));
+
+    final dynamic decoded = jsonDecode(response.body);
+    if (decoded is! Map) {
+      throw Exception('El servidor devolvió una respuesta inválida.');
+    }
+
+    final data = Map<String, dynamic>.from(decoded);
+
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw Exception(
+        data['error']?.toString() ??
+            'Error del catálogo (${response.statusCode}).',
+      );
+    }
+
+    for (final key in ['movies', 'series', 'episodes', 'channels']) {
+      if (data[key] is! List) {
+        data[key] = <dynamic>[];
+      }
+    }
+
+    return data;
+  }
+}
+
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -1744,76 +1817,211 @@ class HomeScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SafeArea(
-      child: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+    return FutureBuilder<Map<String, dynamic>>(
+      future: NexoCatalogApi.fetch(),
+      builder: (context, snapshot) {
+        final movies = snapshot.data?['movies'] as List? ?? [];
+        final series = snapshot.data?['series'] as List? ?? [];
+
+        return SafeArea(
+          child: ListView(
+            padding: const EdgeInsets.all(16),
             children: [
-              const Brand(),
-              IconButton(
-                onPressed: () => Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => const SearchScreen(),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Brand(),
+                  IconButton(
+                    onPressed: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const SearchScreen(),
+                      ),
+                    ),
+                    icon: const Icon(Icons.search, size: 28),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 18),
+              Container(
+                height: 220,
+                padding: const EdgeInsets.all(18),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: red.withOpacity(.5)),
+                  gradient: const LinearGradient(
+                    colors: [
+                      Color(0xFF4A0B12),
+                      Color(0xFF171717),
+                      bg,
+                    ],
                   ),
                 ),
-                icon: const Icon(Icons.search, size: 28),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    const Text(
+                      'NEXO PLAY ORIGINAL',
+                      style: TextStyle(
+                        color: red,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    const Text(
+                      'Tu entretenimiento,\nen un solo lugar.',
+                      style: TextStyle(
+                        fontSize: 25,
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    FilledButton.icon(
+                      style: FilledButton.styleFrom(backgroundColor: red),
+                      onPressed: () => showDemo(context, 'NEXO PLAY'),
+                      icon: const Icon(Icons.play_arrow),
+                      label: const Text('Reproducir'),
+                    ),
+                  ],
+                ),
               ),
+              if (snapshot.connectionState == ConnectionState.waiting)
+                const Padding(
+                  padding: EdgeInsets.all(30),
+                  child: Center(
+                    child: CircularProgressIndicator(color: red),
+                  ),
+                )
+              else if (snapshot.hasError)
+                Card(
+                  color: panel,
+                  child: ListTile(
+                    leading: const Icon(Icons.cloud_off, color: red),
+                    title: const Text('No se pudo cargar el catálogo'),
+                    subtitle: Text('${snapshot.error}'),
+                    trailing: IconButton(
+                      icon: const Icon(Icons.refresh, color: red),
+                      onPressed: () {
+                        NexoCatalogApi.fetch(refresh: true);
+                        (context as Element).markNeedsBuild();
+                      },
+                    ),
+                  ),
+                )
+              else ...[
+                const SectionTitle('Tendencias'),
+                if (movies.isEmpty)
+                  const Text(
+                    'Todavía no hay películas publicadas.',
+                    style: TextStyle(color: Colors.white54),
+                  )
+                else
+                  CatalogPosterRow(items: movies),
+                const SectionTitle('Series populares'),
+                if (series.isEmpty)
+                  const Text(
+                    'Todavía no hay series publicadas.',
+                    style: TextStyle(color: Colors.white54),
+                  )
+                else
+                  CatalogPosterRow(items: series),
+              ],
             ],
           ),
-          const SizedBox(height: 18),
-          Container(
-            height: 220,
-            padding: const EdgeInsets.all(18),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: red.withOpacity(.5)),
-              gradient: const LinearGradient(
-                colors: [
-                  Color(0xFF4A0B12),
-                  Color(0xFF171717),
-                  bg,
+        );
+      },
+    );
+  }
+}
+
+class CatalogPosterRow extends StatelessWidget {
+  final List items;
+
+  const CatalogPosterRow({super.key, required this.items});
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: 165,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        itemCount: items.length,
+        separatorBuilder: (_, __) => const SizedBox(width: 12),
+        itemBuilder: (context, index) {
+          final item = Map<String, dynamic>.from(items[index] as Map);
+          final title = item['title']?.toString() ?? 'Sin título';
+          final genre = item['genre']?.toString() ?? '';
+          final poster = item['poster_url']?.toString() ?? '';
+
+          return SizedBox(
+            width: 112,
+            child: GestureDetector(
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => DetailScreen(
+                    title: title,
+                    subtitle: genre,
+                  ),
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Container(
+                      width: double.infinity,
+                      clipBehavior: Clip.antiAlias,
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(10),
+                        gradient: const LinearGradient(
+                          colors: [
+                            Color(0xFF551016),
+                            Color(0xFF202020),
+                          ],
+                        ),
+                      ),
+                      child: poster.isNotEmpty
+                          ? Image.network(
+                              poster,
+                              fit: BoxFit.cover,
+                              errorBuilder: (_, __, ___) => const Center(
+                                child: Icon(
+                                  Icons.play_circle_outline,
+                                  size: 40,
+                                ),
+                              ),
+                            )
+                          : const Center(
+                              child: Icon(
+                                Icons.play_circle_outline,
+                                size: 40,
+                              ),
+                            ),
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                  Text(
+                    genre,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Colors.white54,
+                      fontSize: 11,
+                    ),
+                  ),
                 ],
               ),
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                const Text(
-                  'NEXO PLAY ORIGINAL',
-                  style: TextStyle(
-                    color: red,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                const Text(
-                  'Tu entretenimiento,\nen un solo lugar.',
-                  style: TextStyle(
-                    fontSize: 25,
-                    fontWeight: FontWeight.w900,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                FilledButton.icon(
-                  style: FilledButton.styleFrom(backgroundColor: red),
-                  onPressed: () => showDemo(context, 'NEXO PLAY'),
-                  icon: const Icon(Icons.play_arrow),
-                  label: const Text('Reproducir'),
-                ),
-              ],
-            ),
-          ),
-          const SectionTitle('Tendencias'),
-          PosterRow(items: demoMovies),
-          const SectionTitle('Continuar viendo'),
-          PosterRow(items: demoSeries),
-          const SectionTitle('Series populares'),
-          PosterRow(items: demoSeries.reversed.toList()),
-        ],
+          );
+        },
       ),
     );
   }
@@ -1928,13 +2136,164 @@ class MoviesScreen extends StatelessWidget {
   const MoviesScreen({super.key});
 
   @override
-  Widget build(BuildContext context) => CatalogScreen(
-        title: 'Películas',
-        subtitle: 'Descubre películas para cada momento.',
-        items: demoMovies,
-      );
-}
+  Widget build(BuildContext context) {
+    return FutureBuilder<Map<String, dynamic>>(
+      future: NexoCatalogApi.fetch(),
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Center(
+            child: CircularProgressIndicator(color: red),
+          );
+        }
 
+        if (snapshot.hasError) {
+          return Center(
+            child: Padding(
+              padding: const EdgeInsets.all(20),
+              child: Text(
+                'No se pudieron cargar las películas.\n${snapshot.error}',
+                textAlign: TextAlign.center,
+              ),
+            ),
+          );
+        }
+
+        final movies = (snapshot.data?['movies'] as List? ?? [])
+            .whereType<Map>()
+            .map((item) => Map<String, dynamic>.from(item))
+            .toList();
+
+        return SafeArea(
+          child: ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              const Brand(),
+              const SizedBox(height: 22),
+              const Text(
+                'Películas',
+                style: TextStyle(
+                  fontSize: 28,
+                  fontWeight: FontWeight.w900,
+                ),
+              ),
+              const Text(
+                'Descubre películas para cada momento.',
+                style: TextStyle(color: Colors.white60),
+              ),
+              const SizedBox(height: 18),
+              if (movies.isEmpty)
+                const Center(
+                  child: Padding(
+                    padding: EdgeInsets.all(24),
+                    child: Text(
+                      'Todavía no hay películas publicadas.',
+                      style: TextStyle(color: Colors.white54),
+                    ),
+                  ),
+                )
+              else
+                GridView.builder(
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  itemCount: movies.length,
+                  gridDelegate:
+                      const SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: 3,
+                    mainAxisSpacing: 14,
+                    crossAxisSpacing: 10,
+                    childAspectRatio: .62,
+                  ),
+                  itemBuilder: (context, index) {
+                    final item = movies[index];
+                    final title =
+                        item['title']?.toString() ?? 'Sin título';
+                    final genre = item['genre']?.toString() ?? '';
+                    final poster =
+                        item['poster_url']?.toString() ?? '';
+                    final synopsis =
+                        item['synopsis']?.toString() ?? '';
+                    final playbackUrl =
+                        item['playback_url']?.toString() ?? '';
+
+                    return GestureDetector(
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => DetailScreen(
+                            title: title,
+                            subtitle: genre,
+                            playbackUrl: playbackUrl,
+                            synopsis: synopsis,
+                            posterUrl: poster,
+                          ),
+                        ),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            child: Container(
+                              width: double.infinity,
+                              clipBehavior: Clip.antiAlias,
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(10),
+                                gradient: const LinearGradient(
+                                  colors: [
+                                    Color(0xFF551016),
+                                    Color(0xFF202020),
+                                  ],
+                                ),
+                              ),
+                              child: poster.isNotEmpty
+                                  ? Image.network(
+                                      poster,
+                                      fit: BoxFit.cover,
+                                      errorBuilder: (_, __, ___) =>
+                                          const Center(
+                                        child: Icon(
+                                          Icons.movie_outlined,
+                                          size: 40,
+                                        ),
+                                      ),
+                                    )
+                                  : const Center(
+                                      child: Icon(
+                                        Icons.movie_outlined,
+                                        size: 40,
+                                      ),
+                                    ),
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          Text(
+                            genre,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Colors.white54,
+                              fontSize: 11,
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
 
 const Map<String, List<List<String>>> demoEpisodes = {
   'Distrito 9': [
@@ -1955,86 +2314,195 @@ const Map<String, List<List<String>>> demoEpisodes = {
   ],
 };
 
-class SeriesScreen extends StatelessWidget {
+
+class SeriesScreen extends StatefulWidget {
   const SeriesScreen({super.key});
+
+  @override
+  State<SeriesScreen> createState() => _SeriesScreenState();
+}
+
+class _SeriesScreenState extends State<SeriesScreen> {
+  late Future<Map<String, dynamic>> _catalogFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _catalogFuture = NexoCatalogApi.fetch();
+  }
+
+  Future<void> _refresh() async {
+    setState(() {
+      _catalogFuture = NexoCatalogApi.fetch(refresh: true);
+    });
+    await _catalogFuture;
+  }
 
   @override
   Widget build(BuildContext context) {
     return SafeArea(
-      child: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          const Brand(),
-          const SizedBox(height: 22),
-          const Text(
-            'Series',
-            style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900),
-          ),
-          const Text(
-            'Explora temporadas y episodios.',
-            style: TextStyle(color: Colors.white60),
-          ),
-          const SizedBox(height: 18),
-          GridView.builder(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            itemCount: demoSeries.length,
-            gridDelegate:
-                const SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: 3,
-              mainAxisSpacing: 14,
-              crossAxisSpacing: 10,
-              childAspectRatio: .62,
-            ),
-            itemBuilder: (context, i) {
-              final item = demoSeries[i];
-              return GestureDetector(
-                onTap: () => Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => SeriesDetailScreen(
-                      title: item.$1,
-                      subtitle: item.$2,
-                      seasons: demoEpisodes[item.$1] ?? const [],
-                    ),
-                  ),
-                ),
+      child: FutureBuilder<Map<String, dynamic>>(
+        future: _catalogFuture,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const Center(child: CircularProgressIndicator(color: red));
+          }
+
+          if (snapshot.hasError) {
+            return Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
                 child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    Expanded(
-                      child: Container(
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(10),
-                          gradient: const LinearGradient(
-                            colors: [Color(0xFF551016), Color(0xFF202020)],
-                          ),
-                        ),
-                        child: const Center(
-                          child: Icon(Icons.play_circle_outline, size: 40),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 6),
+                    const Icon(Icons.error_outline, color: red, size: 42),
+                    const SizedBox(height: 12),
                     Text(
-                      item.$1,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontWeight: FontWeight.bold),
+                      snapshot.error.toString(),
+                      textAlign: TextAlign.center,
                     ),
-                    Text(
-                      item.$2,
-                      style: const TextStyle(
-                        color: Colors.white54,
-                        fontSize: 11,
-                      ),
+                    const SizedBox(height: 14),
+                    ElevatedButton(
+                      onPressed: _refresh,
+                      child: const Text('Reintentar'),
                     ),
                   ],
                 ),
-              );
-            },
-          ),
-        ],
+              ),
+            );
+          }
+
+          final data = snapshot.data ?? {};
+          final series = (data['series'] as List? ?? [])
+              .whereType<Map>()
+              .map((item) => Map<String, dynamic>.from(item))
+              .toList();
+
+          final episodes = (data['episodes'] as List? ?? [])
+              .whereType<Map>()
+              .map((item) => Map<String, dynamic>.from(item))
+              .toList();
+
+          return ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              const Brand(),
+              const SizedBox(height: 22),
+              const Text(
+                'Series',
+                style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900),
+              ),
+              const Text(
+                'Explora temporadas y episodios.',
+                style: TextStyle(color: Colors.white60),
+              ),
+              const SizedBox(height: 18),
+              if (series.isEmpty)
+                const Center(
+                  child: Padding(
+                    padding: EdgeInsets.all(24),
+                    child: Text(
+                      'Todavía no hay series publicadas.',
+                      style: TextStyle(color: Colors.white60),
+                    ),
+                  ),
+                )
+              else
+                GridView.builder(
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  itemCount: series.length,
+                  gridDelegate:
+                      const SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: 3,
+                    mainAxisSpacing: 14,
+                    crossAxisSpacing: 10,
+                    childAspectRatio: .62,
+                  ),
+                  itemBuilder: (context, i) {
+                    final item = series[i];
+                    final id = item['id']?.toString() ?? '';
+                    final title = item['title']?.toString() ?? 'Sin título';
+                    final genre = item['genre']?.toString() ?? '';
+                    final poster = item['poster_url']?.toString() ?? '';
+
+                    final seriesEpisodes = episodes
+                        .where((episode) =>
+                            episode['series_id']?.toString() == id)
+                        .toList();
+
+                    return GestureDetector(
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => SeriesDetailScreen(
+                            title: title,
+                            subtitle: genre,
+                            posterUrl: poster,
+                            episodes: seriesEpisodes,
+                          ),
+                        ),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            child: Container(
+                              width: double.infinity,
+                              clipBehavior: Clip.antiAlias,
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(10),
+                                gradient: const LinearGradient(
+                                  colors: [
+                                    Color(0xFF551016),
+                                    Color(0xFF202020),
+                                  ],
+                                ),
+                              ),
+                              child: poster.isNotEmpty
+                                  ? Image.network(
+                                      poster,
+                                      fit: BoxFit.cover,
+                                      errorBuilder: (_, __, ___) =>
+                                          const Icon(
+                                        Icons.live_tv,
+                                        size: 40,
+                                      ),
+                                    )
+                                  : const Center(
+                                      child: Icon(
+                                        Icons.live_tv,
+                                        size: 40,
+                                      ),
+                                    ),
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          Text(
+                            genre,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Colors.white54,
+                              fontSize: 11,
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -2043,17 +2511,39 @@ class SeriesScreen extends StatelessWidget {
 class SeriesDetailScreen extends StatelessWidget {
   final String title;
   final String subtitle;
-  final List<List<String>> seasons;
+  final String posterUrl;
+  final List<Map<String, dynamic>> episodes;
 
   const SeriesDetailScreen({
     super.key,
     required this.title,
     required this.subtitle,
-    required this.seasons,
+    required this.posterUrl,
+    required this.episodes,
   });
 
   @override
   Widget build(BuildContext context) {
+    final Map<int, List<Map<String, dynamic>>> seasons = {};
+
+    for (final episode in episodes) {
+      final seasonNumber =
+          int.tryParse(episode['season_number']?.toString() ?? '') ?? 1;
+      seasons.putIfAbsent(seasonNumber, () => []).add(episode);
+    }
+
+    final seasonNumbers = seasons.keys.toList()..sort();
+
+    for (final season in seasons.values) {
+      season.sort((a, b) {
+        final aNumber =
+            int.tryParse(a['episode_number']?.toString() ?? '') ?? 0;
+        final bNumber =
+            int.tryParse(b['episode_number']?.toString() ?? '') ?? 0;
+        return aNumber.compareTo(bNumber);
+      });
+    }
+
     return Scaffold(
       appBar: AppBar(title: const Brand()),
       body: ListView(
@@ -2061,13 +2551,21 @@ class SeriesDetailScreen extends StatelessWidget {
         children: [
           Container(
             height: 210,
+            clipBehavior: Clip.antiAlias,
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(15),
               gradient: const LinearGradient(
                 colors: [Color(0xFF5B1018), Color(0xFF181818)],
               ),
             ),
-            child: const Icon(Icons.live_tv, size: 80),
+            child: posterUrl.isNotEmpty
+                ? Image.network(
+                    posterUrl,
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, __, ___) =>
+                        const Icon(Icons.live_tv, size: 80),
+                  )
+                : const Icon(Icons.live_tv, size: 80),
           ),
           const SizedBox(height: 18),
           Text(
@@ -2077,45 +2575,73 @@ class SeriesDetailScreen extends StatelessWidget {
               fontWeight: FontWeight.w900,
             ),
           ),
-          Text(subtitle, style: const TextStyle(color: Colors.white60)),
+          Text(
+            subtitle,
+            style: const TextStyle(color: Colors.white60),
+          ),
           const SizedBox(height: 12),
           const Text(
             'Temporadas y episodios',
             style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
           ),
           const SizedBox(height: 8),
-          if (seasons.isEmpty)
+          if (seasonNumbers.isEmpty)
             const Text('Todavía no hay episodios agregados.')
           else
-            ...seasons.asMap().entries.map((season) {
+            ...seasonNumbers.map((seasonNumber) {
+              final seasonEpisodes = seasons[seasonNumber]!;
+
               return Card(
                 color: panel,
                 child: ExpansionTile(
-                  title: Text('Temporada ${season.key + 1}'),
-                  subtitle: Text('${season.value.length} episodios'),
-                  children: [
-                    ...season.value.asMap().entries.map((episode) {
-                      return ListTile(
-                        leading: const Icon(
-                          Icons.play_circle_outline,
-                          color: red,
-                        ),
-                        title: Text(
-                          'E${episode.key + 1}. ${episode.value}',
-                        ),
-                        subtitle: const Text(
-                          'Enlace autorizado pendiente',
-                          style: TextStyle(color: Colors.white54),
-                        ),
-                        trailing: const Icon(Icons.lock_outline, size: 18),
-                        onTap: () => showDemo(
+                  title: Text('Temporada $seasonNumber'),
+                  subtitle: Text(
+                    '${seasonEpisodes.length} episodios',
+                  ),
+                  children: seasonEpisodes.map((episode) {
+                    final episodeNumber = episode['episode_number']
+                            ?.toString() ??
+                        '?';
+                    final episodeTitle =
+                        episode['title']?.toString() ?? 'Episodio';
+
+                    return ListTile(
+                      leading: const Icon(
+                        Icons.play_circle_outline,
+                        color: red,
+                      ),
+                      title: Text('E$episodeNumber. $episodeTitle'),
+                      subtitle: const Text(
+                        'Reproducir episodio',
+                        style: TextStyle(color: Colors.white54),
+                      ),
+                      trailing: const Icon(
+                        Icons.play_arrow,
+                        color: red,
+                      ),
+                      onTap: () {
+                        final url =
+                            episode['playback_url']?.toString().trim() ?? '';
+                        if (url.isEmpty) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('Este episodio todavía no tiene enlace de reproducción.'),
+                            ),
+                          );
+                          return;
+                        }
+                        Navigator.push(
                           context,
-                          '$title - Temporada ${season.key + 1}, '
-                          'episodio ${episode.key + 1}',
-                        ),
-                      );
-                    }),
-                  ],
+                          MaterialPageRoute(
+                            builder: (_) => NexoVideoPlayerScreen(
+                              title: '$title - T$seasonNumber E$episodeNumber',
+                              url: url,
+                            ),
+                          ),
+                        );
+                      },
+                    );
+                  }).toList(),
                 ),
               );
             }),
@@ -2237,18 +2763,27 @@ class CatalogScreen extends StatelessWidget {
 
 // DETALLES
 
+
 class DetailScreen extends StatelessWidget {
   final String title;
   final String subtitle;
+  final String? playbackUrl;
+  final String? synopsis;
+  final String? posterUrl;
 
   const DetailScreen({
     super.key,
     required this.title,
     required this.subtitle,
+    this.playbackUrl,
+    this.synopsis,
+    this.posterUrl,
   });
 
   @override
   Widget build(BuildContext context) {
+    final poster = posterUrl?.trim() ?? '';
+
     return Scaffold(
       appBar: AppBar(title: const Brand()),
       body: ListView(
@@ -2256,16 +2791,26 @@ class DetailScreen extends StatelessWidget {
         children: [
           Container(
             height: 260,
+            clipBehavior: Clip.antiAlias,
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(15),
               gradient: const LinearGradient(
                 colors: [Color(0xFF5B1018), Color(0xFF181818)],
               ),
             ),
-            child: const Icon(
-              Icons.movie_creation_outlined,
-              size: 90,
-            ),
+            child: poster.isNotEmpty
+                ? Image.network(
+                    poster,
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, __, ___) => const Icon(
+                      Icons.movie_creation_outlined,
+                      size: 90,
+                    ),
+                  )
+                : const Icon(
+                    Icons.movie_creation_outlined,
+                    size: 90,
+                  ),
           ),
           const SizedBox(height: 20),
           Text(
@@ -2277,14 +2822,35 @@ class DetailScreen extends StatelessWidget {
           ),
           Text(subtitle, style: const TextStyle(color: Colors.white60)),
           const SizedBox(height: 15),
-          const Text(
-            'Sinopsis de demostración. Ficha pendiente de información '
-            'del catálogo autorizado.',
+          Text(
+            synopsis?.trim().isNotEmpty == true
+                ? synopsis!
+                : 'Ficha de contenido del catálogo NEXO PLAY.',
           ),
           const SizedBox(height: 20),
           FilledButton.icon(
             style: FilledButton.styleFrom(backgroundColor: red),
-            onPressed: () => showDemo(context, title),
+            onPressed: () {
+              final url = playbackUrl?.trim() ?? '';
+              if (url.isEmpty) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('Este contenido todavía no tiene un enlace de reproducción.'),
+                  ),
+                );
+                return;
+              }
+
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => NexoVideoPlayerScreen(
+                    title: title,
+                    url: url,
+                  ),
+                ),
+              );
+            },
             icon: const Icon(Icons.play_arrow),
             label: const Text('Reproducir'),
           ),
@@ -2294,68 +2860,294 @@ class DetailScreen extends StatelessWidget {
   }
 }
 
+class NexoVideoPlayerScreen extends StatefulWidget {
+  final String title;
+  final String url;
+
+  const NexoVideoPlayerScreen({
+    super.key,
+    required this.title,
+    required this.url,
+  });
+
+  @override
+  State<NexoVideoPlayerScreen> createState() =>
+      _NexoVideoPlayerScreenState();
+}
+
+class _NexoVideoPlayerScreenState
+    extends State<NexoVideoPlayerScreen> {
+  late final VideoPlayerController _controller;
+  late final Future<void> _initializeVideo;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+
+    _controller = VideoPlayerController.networkUrl(
+      Uri.parse(widget.url),
+    );
+
+    _controller.addListener(_onVideoChanged);
+
+    _initializeVideo = _controller.initialize().then((_) {
+      if (mounted) setState(() {});
+    }).catchError((Object error) {
+      _error = error.toString();
+      if (mounted) setState(() {});
+    });
+  }
+
+  void _onVideoChanged() {
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _seek(int seconds) async {
+    final duration = _controller.value.duration;
+    final target =
+        _controller.value.position + Duration(seconds: seconds);
+
+    final position = target < Duration.zero
+        ? Duration.zero
+        : target > duration
+            ? duration
+            : target;
+
+    await _controller.seekTo(position);
+  }
+
+  @override
+  void dispose() {
+    _controller.removeListener(_onVideoChanged);
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: Text(widget.title)),
+      body: Center(
+        child: FutureBuilder<void>(
+          future: _initializeVideo,
+          builder: (context, snapshot) {
+            if (_error != null || snapshot.hasError) {
+              return Padding(
+                padding: const EdgeInsets.all(24),
+                child: Text(
+                  'No se pudo reproducir este contenido.\n${_error ?? snapshot.error}',
+                  textAlign: TextAlign.center,
+                ),
+              );
+            }
+
+            if (snapshot.connectionState != ConnectionState.done) {
+              return const CircularProgressIndicator(color: red);
+            }
+
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                AspectRatio(
+                  aspectRatio: _controller.value.aspectRatio,
+                  child: VideoPlayer(_controller),
+                ),
+                const SizedBox(height: 18),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    IconButton(
+                      onPressed: () => _seek(-10),
+                      icon: const Icon(Icons.replay_10),
+                      iconSize: 36,
+                    ),
+                    IconButton(
+                      onPressed: () {
+                        setState(() {
+                          if (_controller.value.isPlaying) {
+                            _controller.pause();
+                          } else {
+                            _controller.play();
+                          }
+                        });
+                      },
+                      icon: Icon(
+                        _controller.value.isPlaying
+                            ? Icons.pause_circle
+                            : Icons.play_circle,
+                      ),
+                      iconSize: 52,
+                    ),
+                    IconButton(
+                      onPressed: () => _seek(10),
+                      icon: const Icon(Icons.forward_10),
+                      iconSize: 36,
+                    ),
+                  ],
+                ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
 // TV EN VIVO
+
 
 class LiveScreen extends StatelessWidget {
   const LiveScreen({super.key});
 
-  final channels = const [
-    'NEXO Noticias',
-    'NEXO Cine',
-    'NEXO Deportes',
-    'NEXO Familiar',
-    'NEXO Documentales',
-  ];
-
   @override
   Widget build(BuildContext context) {
     return SafeArea(
-      child: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          const Brand(),
-          const SizedBox(height: 18),
-          Container(
-            height: 210,
-            decoration: BoxDecoration(
-              color: panel,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: red.withOpacity(.4)),
-            ),
-            child: const Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(Icons.live_tv, size: 65, color: red),
-                SizedBox(height: 10),
-                Text('REPRODUCTOR EN VIVO'),
-                Text(
-                  'Señal BETA',
-                  style: TextStyle(color: Colors.white54),
+      child: FutureBuilder<Map<String, dynamic>>(
+        future: NexoCatalogApi.fetch(),
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const Center(
+              child: CircularProgressIndicator(color: red),
+            );
+          }
+
+          if (snapshot.hasError) {
+            return Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.error_outline, color: red, size: 42),
+                    const SizedBox(height: 12),
+                    Text(
+                      snapshot.error.toString(),
+                      textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: 14),
+                    ElevatedButton(
+                      onPressed: () {
+                        NexoCatalogApi.fetch(refresh: true);
+                        (context as Element).markNeedsBuild();
+                      },
+                      child: const Text('Reintentar'),
+                    ),
+                  ],
                 ),
-              ],
-            ),
-          ),
-          const SectionTitle('Canales'),
-          for (final channel in channels)
-            Card(
-              color: panel,
-              child: ListTile(
-                leading: const Icon(Icons.tv, color: red),
-                title: Text(channel),
-                trailing: const Icon(Icons.play_arrow, color: red),
-                onTap: () => showDemo(context, channel),
               ),
-            ),
-          const SectionTitle('Guía de programación'),
-          const ListTile(
-            title: Text('Ahora'),
-            subtitle: Text('Contenido BETA'),
-          ),
-          const ListTile(
-            title: Text('Después'),
-            subtitle: Text('Próximo programa'),
-          ),
-        ],
+            );
+          }
+
+          final data = snapshot.data ?? {};
+          final channels = (data['channels'] as List? ?? [])
+              .whereType<Map>()
+              .map((item) => Map<String, dynamic>.from(item))
+              .toList();
+
+          return ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              const Brand(),
+              const SizedBox(height: 18),
+              Container(
+                height: 210,
+                decoration: BoxDecoration(
+                  color: panel,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: red.withOpacity(.4)),
+                ),
+                child: const Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(Icons.live_tv, size: 65, color: red),
+                    SizedBox(height: 10),
+                    Text('REPRODUCTOR EN VIVO'),
+                    Text(
+                      'Señal BETA',
+                      style: TextStyle(color: Colors.white54),
+                    ),
+                  ],
+                ),
+              ),
+              const SectionTitle('Canales'),
+              if (channels.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.all(18),
+                  child: Text(
+                    'Todavía no hay canales publicados.',
+                    style: TextStyle(color: Colors.white60),
+                  ),
+                )
+              else
+                ...channels.map((channel) {
+                  final name =
+                      channel['name']?.toString() ?? 'Canal sin nombre';
+                  final category =
+                      channel['category']?.toString() ?? '';
+                  final logo = channel['logo_url']?.toString() ?? '';
+                  final streamUrl =
+                      channel['stream_url']?.toString().trim() ?? '';
+
+                  return Card(
+                    color: panel,
+                    child: ListTile(
+                      leading: logo.isNotEmpty
+                          ? ClipRRect(
+                              borderRadius: BorderRadius.circular(6),
+                              child: Image.network(
+                                logo,
+                                width: 42,
+                                height: 42,
+                                fit: BoxFit.cover,
+                                errorBuilder: (_, __, ___) =>
+                                    const Icon(Icons.tv, color: red),
+                              ),
+                            )
+                          : const Icon(Icons.tv, color: red),
+                      title: Text(name),
+                      subtitle: category.isNotEmpty
+                          ? Text(category)
+                          : null,
+                      trailing: const Icon(
+                        Icons.play_arrow,
+                        color: red,
+                      ),
+                      onTap: () {
+                        if (streamUrl.isEmpty) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('Este canal todavía no tiene una señal disponible.'),
+                            ),
+                          );
+                          return;
+                        }
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => NexoVideoPlayerScreen(
+                              title: name,
+                              url: streamUrl,
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  );
+                }),
+              const SectionTitle('Guía de programación'),
+              const ListTile(
+                title: Text('Ahora'),
+                subtitle: Text('Contenido BETA'),
+              ),
+              const ListTile(
+                title: Text('Después'),
+                subtitle: Text('Próximo programa'),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
