@@ -3153,17 +3153,92 @@ class _NexoVideoPlayerScreenState
   }
 }
 
+
 // TV EN VIVO
 
-
-class LiveScreen extends StatelessWidget {
+class LiveScreen extends StatefulWidget {
   const LiveScreen({super.key});
+
+  @override
+  State<LiveScreen> createState() => _LiveScreenState();
+}
+
+class _LiveScreenState extends State<LiveScreen> {
+  late Future<Map<String, dynamic>> _catalogFuture;
+  VideoPlayerController? _liveController;
+  Future<void>? _liveInitialization;
+  String _selectedChannel = '';
+  String? _liveError;
+
+  @override
+  void initState() {
+    super.initState();
+    _catalogFuture = NexoCatalogApi.fetch();
+  }
+
+  Future<void> _selectChannel(String name, String url) async {
+    final oldController = _liveController;
+
+    setState(() {
+      _selectedChannel = name;
+      _liveError = null;
+      _liveController = null;
+      _liveInitialization = null;
+    });
+
+    if (oldController != null) {
+      await oldController.dispose();
+    }
+
+    if (!mounted) return;
+
+    final controller = VideoPlayerController.networkUrl(Uri.parse(url));
+
+    setState(() {
+      _liveController = controller;
+      _liveInitialization = controller.initialize();
+    });
+
+    try {
+      await _liveInitialization;
+      if (!mounted || _liveController != controller) return;
+      await controller.setLooping(true);
+      await controller.play();
+      if (mounted) setState(() {});
+    } catch (error) {
+      if (!mounted || _liveController != controller) return;
+      setState(() {
+        _liveError = error.toString();
+      });
+    }
+  }
+
+  void _openFullScreen() {
+    final controller = _liveController;
+    if (controller == null || !controller.value.isInitialized) return;
+
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => NexoLiveFullScreen(
+          title: _selectedChannel,
+          controller: controller,
+        ),
+      ),
+    );
+  }
+
+  @override
+  void dispose() {
+    _liveController?.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     return SafeArea(
       child: FutureBuilder<Map<String, dynamic>>(
-        future: NexoCatalogApi.fetch(),
+        future: _catalogFuture,
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
             return const Center(
@@ -3187,8 +3262,9 @@ class LiveScreen extends StatelessWidget {
                     const SizedBox(height: 14),
                     ElevatedButton(
                       onPressed: () {
-                        NexoCatalogApi.fetch(refresh: true);
-                        (context as Element).markNeedsBuild();
+                        setState(() {
+                          _catalogFuture = NexoCatalogApi.fetch(refresh: true);
+                        });
                       },
                       child: const Text('Reintentar'),
                     ),
@@ -3216,19 +3292,107 @@ class LiveScreen extends StatelessWidget {
                   borderRadius: BorderRadius.circular(14),
                   border: Border.all(color: red.withOpacity(.4)),
                 ),
-                child: const Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(Icons.live_tv, size: 65, color: red),
-                    SizedBox(height: 10),
-                    Text('REPRODUCTOR EN VIVO'),
-                    Text(
-                      'Señal BETA',
-                      style: TextStyle(color: Colors.white54),
-                    ),
-                  ],
-                ),
+                clipBehavior: Clip.antiAlias,
+                child: _liveController == null
+                    ? Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          const Icon(Icons.live_tv, size: 65, color: red),
+                          const SizedBox(height: 10),
+                          Text(
+                            _selectedChannel.isEmpty
+                                ? 'REPRODUCTOR EN VIVO'
+                                : _selectedChannel,
+                            style: const TextStyle(fontWeight: FontWeight.bold),
+                          ),
+                          const Text(
+                            'Selecciona un canal para comenzar',
+                            style: TextStyle(color: Colors.white54),
+                          ),
+                        ],
+                      )
+                    : _liveError != null
+                        ? Center(
+                            child: Padding(
+                              padding: const EdgeInsets.all(12),
+                              child: Text(
+                                'No se pudo reproducir la señal:\n$_liveError',
+                                textAlign: TextAlign.center,
+                              ),
+                            ),
+                          )
+                        : FutureBuilder<void>(
+                            future: _liveInitialization,
+                            builder: (context, playerSnapshot) {
+                              if (playerSnapshot.connectionState ==
+                                  ConnectionState.waiting) {
+                                return const Center(
+                                  child: CircularProgressIndicator(color: red),
+                                );
+                              }
+
+                              if (playerSnapshot.hasError ||
+                                  !_liveController!.value.isInitialized) {
+                                return const Center(
+                                  child: Text('No se pudo iniciar el canal'),
+                                );
+                              }
+
+                              return GestureDetector(
+                                onTap: _openFullScreen,
+                                child: Stack(
+                                  fit: StackFit.expand,
+                                  children: [
+                                    Center(
+                                      child: AspectRatio(
+                                        aspectRatio:
+                                            _liveController!.value.aspectRatio,
+                                        child: VideoPlayer(_liveController!),
+                                      ),
+                                    ),
+                                    Positioned(
+                                      top: 8,
+                                      left: 10,
+                                      right: 10,
+                                      child: Row(
+                                        children: [
+                                          Expanded(
+                                            child: Text(
+                                              _selectedChannel,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: const TextStyle(
+                                                fontWeight: FontWeight.bold,
+                                                shadows: [
+                                                  Shadow(
+                                                    color: Colors.black,
+                                                    blurRadius: 5,
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                          ),
+                                          const Icon(
+                                            Icons.fullscreen,
+                                            color: Colors.white,
+                                            size: 30,
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              );
+                            },
+                          ),
               ),
+              const SizedBox(height: 8),
+              const Text(
+                'Toca el video para verlo en pantalla completa',
+                style: TextStyle(color: Colors.white54, fontSize: 12),
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 18),
               const SectionTitle('Canales'),
               if (channels.isEmpty)
                 const Padding(
@@ -3242,8 +3406,7 @@ class LiveScreen extends StatelessWidget {
                 ...channels.map((channel) {
                   final name =
                       channel['name']?.toString() ?? 'Canal sin nombre';
-                  final category =
-                      channel['category']?.toString() ?? '';
+                  final category = channel['category']?.toString() ?? '';
                   final logo = channel['logo_url']?.toString() ?? '';
                   final streamUrl =
                       channel['stream_url']?.toString().trim() ?? '';
@@ -3253,31 +3416,25 @@ class LiveScreen extends StatelessWidget {
                     child: ListTile(
                       leading: ChannelLogo(name: name, logo: logo),
                       title: Text(name),
-                      subtitle: category.isNotEmpty
-                          ? Text(category)
-                          : null,
-                      trailing: const Icon(
-                        Icons.play_arrow,
+                      subtitle: category.isNotEmpty ? Text(category) : null,
+                      trailing: Icon(
+                        _selectedChannel == name
+                            ? Icons.graphic_eq
+                            : Icons.play_arrow,
                         color: red,
                       ),
                       onTap: () {
                         if (streamUrl.isEmpty) {
                           ScaffoldMessenger.of(context).showSnackBar(
                             const SnackBar(
-                              content: Text('Este canal todavía no tiene una señal disponible.'),
+                              content: Text(
+                                'Este canal todavía no tiene una señal disponible.',
+                              ),
                             ),
                           );
                           return;
                         }
-                        Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) => NexoVideoPlayerScreen(
-                              title: name,
-                              url: streamUrl,
-                            ),
-                          ),
-                        );
+                        _selectChannel(name, streamUrl);
                       },
                     ),
                   );
@@ -3299,6 +3456,107 @@ class LiveScreen extends StatelessWidget {
   }
 }
 
+class NexoLiveFullScreen extends StatefulWidget {
+  final String title;
+  final VideoPlayerController controller;
+
+  const NexoLiveFullScreen({
+    super.key,
+    required this.title,
+    required this.controller,
+  });
+
+  @override
+  State<NexoLiveFullScreen> createState() => _NexoLiveFullScreenState();
+}
+
+class _NexoLiveFullScreenState extends State<NexoLiveFullScreen> {
+  @override
+  void initState() {
+    super.initState();
+    SystemChrome.setPreferredOrientations([
+      DeviceOrientation.landscapeLeft,
+      DeviceOrientation.landscapeRight,
+    ]);
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+  }
+
+  @override
+  void dispose() {
+    SystemChrome.setPreferredOrientations([
+      DeviceOrientation.portraitUp,
+    ]);
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final controller = widget.controller;
+
+    return Scaffold(
+      backgroundColor: Colors.black,
+      body: GestureDetector(
+        onTap: () => setState(() {}),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            Center(
+              child: controller.value.isInitialized
+                  ? AspectRatio(
+                      aspectRatio: controller.value.aspectRatio,
+                      child: VideoPlayer(controller),
+                    )
+                  : const CircularProgressIndicator(color: red),
+            ),
+            Positioned(
+              top: 12,
+              left: 12,
+              right: 12,
+              child: Row(
+                children: [
+                  IconButton(
+                    onPressed: () => Navigator.pop(context),
+                    icon: const Icon(
+                      Icons.arrow_back,
+                      color: Colors.white,
+                    ),
+                  ),
+                  Expanded(
+                    child: Text(
+                      widget.title,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: () {
+                      setState(() {
+                        if (controller.value.isPlaying) {
+                          controller.pause();
+                        } else {
+                          controller.play();
+                        }
+                      });
+                    },
+                    icon: Icon(
+                      controller.value.isPlaying
+                          ? Icons.pause
+                          : Icons.play_arrow,
+                      color: Colors.white,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
 
 // LOGO AUTOMATICO PARA CANALES
 class ChannelLogo extends StatelessWidget {
