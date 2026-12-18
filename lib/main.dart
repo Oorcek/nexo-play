@@ -1756,7 +1756,7 @@ class _MainShellState extends State<MainShell> {
       const HomeScreen(),
       const MoviesScreen(),
       const SeriesScreen(),
-      const LiveScreen(),
+      LiveScreen(isActive: tab == 3),
       ProfileScreen(profile: widget.profile),
     ];
 
@@ -3159,7 +3159,9 @@ class _NexoVideoPlayerScreenState
 
 
 class LiveScreen extends StatefulWidget {
-  const LiveScreen({super.key});
+  final bool isActive;
+
+  const LiveScreen({super.key, required this.isActive});
 
   @override
   State<LiveScreen> createState() => _LiveScreenState();
@@ -3184,6 +3186,20 @@ class _LiveScreenState extends State<LiveScreen> {
   void initState() {
     super.initState();
     _catalogFuture = NexoCatalogApi.fetch();
+  }
+
+  @override
+  void didUpdateWidget(covariant LiveScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+
+    if (oldWidget.isActive && !widget.isActive) {
+      _liveController?.pause();
+    } else if (!oldWidget.isActive && widget.isActive) {
+      final controller = _liveController;
+      if (controller != null && controller.value.isInitialized) {
+        controller.play();
+      }
+    }
   }
 
   Future<void> _restoreLastChannel(
@@ -3253,7 +3269,10 @@ class _LiveScreenState extends State<LiveScreen> {
       if (!mounted || request != _selectionRequest) return;
 
       await controller.setLooping(true);
-      await controller.play();
+
+      if (widget.isActive) {
+        await controller.play();
+      }
 
       if (id.isNotEmpty) {
         try {
