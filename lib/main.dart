@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:video_player/video_player.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:http/http.dart' as http;
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -3156,6 +3157,7 @@ class _NexoVideoPlayerScreenState
 
 // TV EN VIVO
 
+
 class LiveScreen extends StatefulWidget {
   const LiveScreen({super.key});
 
@@ -3165,10 +3167,18 @@ class LiveScreen extends StatefulWidget {
 
 class _LiveScreenState extends State<LiveScreen> {
   late Future<Map<String, dynamic>> _catalogFuture;
+  final TextEditingController _searchController = TextEditingController();
+
   VideoPlayerController? _liveController;
   Future<void>? _liveInitialization;
+
   String _selectedChannel = '';
+  String _selectedChannelId = '';
+  String _selectedCategory = 'Todas';
   String? _liveError;
+
+  bool _restoreAttempted = false;
+  int _selectionRequest = 0;
 
   @override
   void initState() {
@@ -3176,11 +3186,48 @@ class _LiveScreenState extends State<LiveScreen> {
     _catalogFuture = NexoCatalogApi.fetch();
   }
 
-  Future<void> _selectChannel(String name, String url) async {
+  Future<void> _restoreLastChannel(
+    List<Map<String, dynamic>> channels,
+  ) async {
+    final restoreRequest = _selectionRequest;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final lastId = prefs.getString('nexo_last_live_channel_id');
+
+      if (!mounted ||
+          restoreRequest != _selectionRequest ||
+          lastId == null ||
+          lastId.isEmpty) {
+        return;
+      }
+
+      for (final channel in channels) {
+        if (channel['id']?.toString() == lastId) {
+          final name = channel['name']?.toString() ?? 'Canal';
+          final url = channel['stream_url']?.toString().trim() ?? '';
+
+          if (url.isNotEmpty) {
+            await _selectChannel(lastId, name, url);
+          }
+          return;
+        }
+      }
+    } catch (error) {
+      debugPrint('No se pudo recuperar el último canal: $error');
+    }
+  }
+
+  Future<void> _selectChannel(
+    String id,
+    String name,
+    String url,
+  ) async {
+    final request = ++_selectionRequest;
     final oldController = _liveController;
 
     setState(() {
       _selectedChannel = name;
+      _selectedChannelId = id;
       _liveError = null;
       _liveController = null;
       _liveInitialization = null;
@@ -3190,23 +3237,39 @@ class _LiveScreenState extends State<LiveScreen> {
       await oldController.dispose();
     }
 
-    if (!mounted) return;
+    if (!mounted || request != _selectionRequest) return;
 
     final controller = VideoPlayerController.networkUrl(Uri.parse(url));
+    final initialization = controller.initialize();
 
     setState(() {
       _liveController = controller;
-      _liveInitialization = controller.initialize();
+      _liveInitialization = initialization;
     });
 
     try {
-      await _liveInitialization;
-      if (!mounted || _liveController != controller) return;
+      await initialization;
+
+      if (!mounted || request != _selectionRequest) return;
+
       await controller.setLooping(true);
       await controller.play();
-      if (mounted) setState(() {});
+
+      if (id.isNotEmpty) {
+        try {
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.setString('nexo_last_live_channel_id', id);
+        } catch (error) {
+          debugPrint('No se pudo guardar el último canal: $error');
+        }
+      }
+
+      if (mounted && request == _selectionRequest) {
+        setState(() {});
+      }
     } catch (error) {
-      if (!mounted || _liveController != controller) return;
+      if (!mounted || request != _selectionRequest) return;
+
       setState(() {
         _liveError = error.toString();
       });
@@ -3215,6 +3278,7 @@ class _LiveScreenState extends State<LiveScreen> {
 
   void _openFullScreen() {
     final controller = _liveController;
+
     if (controller == null || !controller.value.isInitialized) return;
 
     Navigator.push(
@@ -3228,8 +3292,113 @@ class _LiveScreenState extends State<LiveScreen> {
     );
   }
 
+  Widget _buildLivePlayer() {
+    return Container(
+      height: 210,
+      decoration: BoxDecoration(
+        color: panel,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: red.withOpacity(.4)),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: _liveController == null
+          ? Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                const Icon(Icons.live_tv, size: 65, color: red),
+                const SizedBox(height: 10),
+                Text(
+                  _selectedChannel.isEmpty
+                      ? 'REPRODUCTOR EN VIVO'
+                      : _selectedChannel,
+                  style: const TextStyle(fontWeight: FontWeight.bold),
+                ),
+                const Text(
+                  'Selecciona un canal para comenzar',
+                  style: TextStyle(color: Colors.white54),
+                ),
+              ],
+            )
+          : _liveError != null
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Text(
+                      'No se pudo reproducir la señal:\n$_liveError',
+                      textAlign: TextAlign.center,
+                    ),
+                  ),
+                )
+              : FutureBuilder<void>(
+                  future: _liveInitialization,
+                  builder: (context, snapshot) {
+                    if (snapshot.connectionState == ConnectionState.waiting) {
+                      return const Center(
+                        child: CircularProgressIndicator(color: red),
+                      );
+                    }
+
+                    if (snapshot.hasError ||
+                        !_liveController!.value.isInitialized) {
+                      return const Center(
+                        child: Text('No se pudo iniciar el canal'),
+                      );
+                    }
+
+                    return GestureDetector(
+                      onTap: _openFullScreen,
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          Center(
+                            child: AspectRatio(
+                              aspectRatio:
+                                  _liveController!.value.aspectRatio,
+                              child: VideoPlayer(_liveController!),
+                            ),
+                          ),
+                          Positioned(
+                            top: 8,
+                            left: 10,
+                            right: 10,
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    _selectedChannel,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      shadows: [
+                                        Shadow(
+                                          color: Colors.black,
+                                          blurRadius: 5,
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                                const Icon(
+                                  Icons.fullscreen,
+                                  color: Colors.white,
+                                  size: 30,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+    );
+  }
+
   @override
   void dispose() {
+    _selectionRequest++;
+    _searchController.dispose();
     _liveController?.dispose();
     super.dispose();
   }
@@ -3264,6 +3433,7 @@ class _LiveScreenState extends State<LiveScreen> {
                       onPressed: () {
                         setState(() {
                           _catalogFuture = NexoCatalogApi.fetch(refresh: true);
+                          _restoreAttempted = false;
                         });
                       },
                       child: const Text('Reintentar'),
@@ -3280,173 +3450,167 @@ class _LiveScreenState extends State<LiveScreen> {
               .map((item) => Map<String, dynamic>.from(item))
               .toList();
 
-          return ListView(
-            padding: const EdgeInsets.all(16),
+          if (!_restoreAttempted) {
+            _restoreAttempted = true;
+            _restoreLastChannel(channels);
+          }
+
+          final categories = channels
+              .map((channel) => channel['category']?.toString().trim() ?? '')
+              .where((category) => category.isNotEmpty)
+              .toSet()
+              .toList()
+            ..sort();
+
+          final query = _searchController.text.trim().toLowerCase();
+
+          final filteredChannels = channels.where((channel) {
+            final name = channel['name']?.toString().toLowerCase() ?? '';
+            final category = channel['category']?.toString() ?? '';
+
+            final matchesName = name.contains(query);
+            final matchesCategory = _selectedCategory == 'Todas' ||
+                category == _selectedCategory;
+
+            return matchesName && matchesCategory;
+          }).toList();
+
+          return Column(
             children: [
-              const Brand(),
-              const SizedBox(height: 18),
-              Container(
-                height: 210,
-                decoration: BoxDecoration(
-                  color: panel,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: red.withOpacity(.4)),
+              const Padding(
+                padding: EdgeInsets.fromLTRB(16, 12, 16, 8),
+                child: Brand(),
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: _buildLivePlayer(),
+              ),
+              const Padding(
+                padding: EdgeInsets.only(top: 8, bottom: 12),
+                child: Text(
+                  'Toca el video para verlo en pantalla completa',
+                  style: TextStyle(color: Colors.white54, fontSize: 12),
                 ),
-                clipBehavior: Clip.antiAlias,
-                child: _liveController == null
-                    ? Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          const Icon(Icons.live_tv, size: 65, color: red),
-                          const SizedBox(height: 10),
-                          Text(
-                            _selectedChannel.isEmpty
-                                ? 'REPRODUCTOR EN VIVO'
-                                : _selectedChannel,
-                            style: const TextStyle(fontWeight: FontWeight.bold),
-                          ),
-                          const Text(
-                            'Selecciona un canal para comenzar',
-                            style: TextStyle(color: Colors.white54),
-                          ),
-                        ],
-                      )
-                    : _liveError != null
-                        ? Center(
-                            child: Padding(
-                              padding: const EdgeInsets.all(12),
-                              child: Text(
-                                'No se pudo reproducir la señal:\n$_liveError',
-                                textAlign: TextAlign.center,
-                              ),
-                            ),
-                          )
-                        : FutureBuilder<void>(
-                            future: _liveInitialization,
-                            builder: (context, playerSnapshot) {
-                              if (playerSnapshot.connectionState ==
-                                  ConnectionState.waiting) {
-                                return const Center(
-                                  child: CircularProgressIndicator(color: red),
-                                );
-                              }
-
-                              if (playerSnapshot.hasError ||
-                                  !_liveController!.value.isInitialized) {
-                                return const Center(
-                                  child: Text('No se pudo iniciar el canal'),
-                                );
-                              }
-
-                              return GestureDetector(
-                                onTap: _openFullScreen,
-                                child: Stack(
-                                  fit: StackFit.expand,
-                                  children: [
-                                    Center(
-                                      child: AspectRatio(
-                                        aspectRatio:
-                                            _liveController!.value.aspectRatio,
-                                        child: VideoPlayer(_liveController!),
-                                      ),
-                                    ),
-                                    Positioned(
-                                      top: 8,
-                                      left: 10,
-                                      right: 10,
-                                      child: Row(
-                                        children: [
-                                          Expanded(
-                                            child: Text(
-                                              _selectedChannel,
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: const TextStyle(
-                                                fontWeight: FontWeight.bold,
-                                                shadows: [
-                                                  Shadow(
-                                                    color: Colors.black,
-                                                    blurRadius: 5,
-                                                  ),
-                                                ],
-                                              ),
-                                            ),
-                                          ),
-                                          const Icon(
-                                            Icons.fullscreen,
-                                            color: Colors.white,
-                                            size: 30,
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              );
+              ),
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 16),
+                child: SectionTitle('Canales'),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+                child: TextField(
+                  controller: _searchController,
+                  onChanged: (_) => setState(() {}),
+                  decoration: InputDecoration(
+                    hintText: 'Buscar canal...',
+                    prefixIcon: const Icon(Icons.search, color: red),
+                    suffixIcon: _searchController.text.isEmpty
+                        ? null
+                        : IconButton(
+                            icon: const Icon(Icons.close),
+                            onPressed: () {
+                              _searchController.clear();
+                              setState(() {});
                             },
                           ),
-              ),
-              const SizedBox(height: 8),
-              const Text(
-                'Toca el video para verlo en pantalla completa',
-                style: TextStyle(color: Colors.white54, fontSize: 12),
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 18),
-              const SectionTitle('Canales'),
-              if (channels.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.all(18),
-                  child: Text(
-                    'Todavía no hay canales publicados.',
-                    style: TextStyle(color: Colors.white60),
-                  ),
-                )
-              else
-                ...channels.map((channel) {
-                  final name =
-                      channel['name']?.toString() ?? 'Canal sin nombre';
-                  final category = channel['category']?.toString() ?? '';
-                  final logo = channel['logo_url']?.toString() ?? '';
-                  final streamUrl =
-                      channel['stream_url']?.toString().trim() ?? '';
-
-                  return Card(
-                    color: panel,
-                    child: ListTile(
-                      leading: ChannelLogo(name: name, logo: logo),
-                      title: Text(name),
-                      subtitle: category.isNotEmpty ? Text(category) : null,
-                      trailing: Icon(
-                        _selectedChannel == name
-                            ? Icons.graphic_eq
-                            : Icons.play_arrow,
-                        color: red,
-                      ),
-                      onTap: () {
-                        if (streamUrl.isEmpty) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text(
-                                'Este canal todavía no tiene una señal disponible.',
-                              ),
-                            ),
-                          );
-                          return;
-                        }
-                        _selectChannel(name, streamUrl);
-                      },
+                    filled: true,
+                    fillColor: panel,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide.none,
                     ),
-                  );
-                }),
-              const SectionTitle('Guía de programación'),
-              const ListTile(
-                title: Text('Ahora'),
-                subtitle: Text('Contenido BETA'),
+                  ),
+                ),
               ),
-              const ListTile(
-                title: Text('Después'),
-                subtitle: Text('Próximo programa'),
+              SizedBox(
+                height: 46,
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  children: [
+                    'Todas',
+                    ...categories,
+                  ].map((category) {
+                    return Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      child: ChoiceChip(
+                        label: Text(category),
+                        selected: _selectedCategory == category,
+                        selectedColor: red,
+                        backgroundColor: panel,
+                        onSelected: (_) {
+                          setState(() {
+                            _selectedCategory = category;
+                          });
+                        },
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ),
+              Expanded(
+                child: filteredChannels.isEmpty
+                    ? const Center(
+                        child: Text(
+                          'No se encontraron canales.',
+                          style: TextStyle(color: Colors.white60),
+                        ),
+                      )
+                    : ListView(
+                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+                        children: [
+                          ...filteredChannels.map((channel) {
+                            final id = channel['id']?.toString() ?? '';
+                            final name =
+                                channel['name']?.toString() ?? 'Canal sin nombre';
+                            final category =
+                                channel['category']?.toString() ?? '';
+                            final logo =
+                                channel['logo_url']?.toString() ?? '';
+                            final streamUrl =
+                                channel['stream_url']?.toString().trim() ?? '';
+
+                            return Card(
+                              color: panel,
+                              child: ListTile(
+                                leading: ChannelLogo(name: name, logo: logo),
+                                title: Text(name),
+                                subtitle:
+                                    category.isNotEmpty ? Text(category) : null,
+                                trailing: Icon(
+                                  _selectedChannelId == id && id.isNotEmpty
+                                      ? Icons.graphic_eq
+                                      : Icons.play_arrow,
+                                  color: red,
+                                ),
+                                onTap: () {
+                                  if (streamUrl.isEmpty) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(
+                                        content: Text(
+                                          'Este canal todavía no tiene una señal disponible.',
+                                        ),
+                                      ),
+                                    );
+                                    return;
+                                  }
+
+                                  _selectChannel(id, name, streamUrl);
+                                },
+                              ),
+                            );
+                          }),
+                          const SectionTitle('Guía de programación'),
+                          const ListTile(
+                            title: Text('Ahora'),
+                            subtitle: Text('Contenido BETA'),
+                          ),
+                          const ListTile(
+                            title: Text('Después'),
+                            subtitle: Text('Próximo programa'),
+                          ),
+                        ],
+                      ),
               ),
             ],
           );
