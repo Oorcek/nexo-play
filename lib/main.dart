@@ -2880,7 +2880,9 @@ class _NexoVideoPlayerScreenState
     extends State<NexoVideoPlayerScreen> {
   late final VideoPlayerController _controller;
   late final Future<void> _initializeVideo;
+
   String? _error;
+  bool _isFullScreen = false;
 
   @override
   void initState() {
@@ -2892,10 +2894,13 @@ class _NexoVideoPlayerScreenState
 
     _controller.addListener(_onVideoChanged);
 
-    _initializeVideo = _controller.initialize().then((_) {
+    _initializeVideo = _controller.initialize().then((_) async {
+      if (!mounted) return;
+      await _controller.play();
       if (mounted) setState(() {});
     }).catchError((Object error) {
-      _error = error.toString();
+      _error = 'No se pudo iniciar la reproducción. '
+          'Comprueba tu conexión o intenta con otra señal.';
       if (mounted) setState(() {});
     });
   }
@@ -2905,9 +2910,11 @@ class _NexoVideoPlayerScreenState
   }
 
   Future<void> _seek(int seconds) async {
+    if (!_controller.value.isInitialized) return;
+
     final duration = _controller.value.duration;
-    final target =
-        _controller.value.position + Duration(seconds: seconds);
+    final target = _controller.value.position +
+        Duration(seconds: seconds);
 
     final position = target < Duration.zero
         ? Duration.zero
@@ -2918,79 +2925,229 @@ class _NexoVideoPlayerScreenState
     await _controller.seekTo(position);
   }
 
-  @override
+  Future<void> _togglePlayback() async {
+    if (!_controller.value.isInitialized) return;
+
+    if (_controller.value.isPlaying) {
+      await _controller.pause();
+    } else {
+      await _controller.play();
+    }
+  }
+
+  Future<void> _toggleFullScreen() async {
+    if (!_isFullScreen) {
+      await SystemChrome.setPreferredOrientations([
+        DeviceOrientation.landscapeLeft,
+        DeviceOrientation.landscapeRight,
+      ]);
+      await SystemChrome.setEnabledSystemUIMode(
+        SystemUiMode.immersiveSticky,
+      );
+    } else {
+      await SystemChrome.setPreferredOrientations([
+        DeviceOrientation.portraitUp,
+      ]);
+      await SystemChrome.setEnabledSystemUIMode(
+        SystemUiMode.edgeToEdge,
+      );
+    }
+
+    if (mounted) {
+      setState(() => _isFullScreen = !_isFullScreen);
+    }
+  }
+
+  String _formatDuration(Duration value) {
+    final hours = value.inHours;
+    final minutes = value.inMinutes.remainder(60);
+    final seconds = value.inSeconds.remainder(60);
+
+    if (hours > 0) {
+      return '$hours:${minutes.toString().padLeft(2, '0')}:'
+          '${seconds.toString().padLeft(2, '0')}';
+    }
+
+    return '${value.inMinutes}:'
+        '${seconds.toString().padLeft(2, '0')}';
+  }
+
+  Widget _buildControls() {
+    final value = _controller.value;
+    final duration = value.duration;
+    final maxPosition = duration.inMilliseconds.toDouble();
+    final position = value.position.inMilliseconds
+        .toDouble()
+        .clamp(0.0, maxPosition > 0 ? maxPosition : 1.0).toDouble();
+
+    return Container(
+      color: const Color(0xFF111111),
+      padding: const EdgeInsets.symmetric(
+        horizontal: 12,
+        vertical: 8,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (maxPosition > 0)
+            SliderTheme(
+              data: SliderTheme.of(context).copyWith(
+                activeTrackColor: red,
+                inactiveTrackColor: Colors.white24,
+                thumbColor: red,
+              ),
+              child: Slider(
+                value: position,
+                min: 0,
+                max: maxPosition,
+                onChanged: (newPosition) {
+                  _controller.seekTo(
+                    Duration(milliseconds: newPosition.round()),
+                  );
+                },
+              ),
+            ),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                '${_formatDuration(value.position)} / '
+                '${_formatDuration(duration)}',
+                style: const TextStyle(color: Colors.white70),
+              ),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  IconButton(
+                    onPressed: () => _seek(-10),
+                    icon: const Icon(
+                      Icons.replay_10,
+                      color: Colors.white,
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: _togglePlayback,
+                    iconSize: 38,
+                    color: red,
+                    icon: Icon(
+                      value.isPlaying
+                          ? Icons.pause_circle_filled
+                          : Icons.play_circle_filled,
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: () => _seek(10),
+                    icon: const Icon(
+                      Icons.forward_10,
+                      color: Colors.white,
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: _toggleFullScreen,
+                    icon: Icon(
+                      _isFullScreen
+                          ? Icons.fullscreen_exit
+                          : Icons.fullscreen,
+                      color: Colors.white,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }  @override
   void dispose() {
     _controller.removeListener(_onVideoChanged);
     _controller.dispose();
+
+    SystemChrome.setPreferredOrientations([
+      DeviceOrientation.portraitUp,
+    ]);
+    SystemChrome.setEnabledSystemUIMode(
+      SystemUiMode.edgeToEdge,
+    );
+
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text(widget.title)),
-      body: Center(
-        child: FutureBuilder<void>(
-          future: _initializeVideo,
-          builder: (context, snapshot) {
-            if (_error != null || snapshot.hasError) {
-              return Padding(
+      backgroundColor: Colors.black,
+      appBar: _isFullScreen
+          ? null
+          : AppBar(
+              title: Text(widget.title),
+              backgroundColor: bg,
+              actions: [
+                IconButton(
+                  onPressed: _toggleFullScreen,
+                  icon: const Icon(Icons.fullscreen),
+                ),
+              ],
+            ),
+      body: FutureBuilder<void>(
+        future: _initializeVideo,
+        builder: (context, snapshot) {
+          if (_error != null || snapshot.hasError) {
+            return Center(
+              child: Padding(
                 padding: const EdgeInsets.all(24),
-                child: Text(
-                  'No se pudo reproducir este contenido.\n${_error ?? snapshot.error}',
-                  textAlign: TextAlign.center,
-                ),
-              );
-            }
-
-            if (snapshot.connectionState != ConnectionState.done) {
-              return const CircularProgressIndicator(color: red);
-            }
-
-            return Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                AspectRatio(
-                  aspectRatio: _controller.value.aspectRatio,
-                  child: VideoPlayer(_controller),
-                ),
-                const SizedBox(height: 18),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    IconButton(
-                      onPressed: () => _seek(-10),
-                      icon: const Icon(Icons.replay_10),
-                      iconSize: 36,
+                    const Icon(
+                      Icons.error_outline,
+                      color: red,
+                      size: 54,
                     ),
-                    IconButton(
-                      onPressed: () {
-                        setState(() {
-                          if (_controller.value.isPlaying) {
-                            _controller.pause();
-                          } else {
-                            _controller.play();
-                          }
-                        });
-                      },
-                      icon: Icon(
-                        _controller.value.isPlaying
-                            ? Icons.pause_circle
-                            : Icons.play_circle,
-                      ),
-                      iconSize: 52,
+                    const SizedBox(height: 16),
+                    Text(
+                      _error ?? 'Ocurrió un error al cargar la señal.',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(color: Colors.white),
                     ),
-                    IconButton(
-                      onPressed: () => _seek(10),
-                      icon: const Icon(Icons.forward_10),
-                      iconSize: 36,
+                    const SizedBox(height: 12),
+                    const Text(
+                      'La señal puede estar fuera de servicio '
+                      'o no ser compatible.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: Colors.white54),
                     ),
                   ],
                 ),
-              ],
+              ),
             );
-          },
-        ),
+          }
+
+          if (snapshot.connectionState != ConnectionState.done ||
+              !_controller.value.isInitialized) {
+            return const Center(
+              child: CircularProgressIndicator(color: red),
+            );
+          }
+
+          final aspectRatio = _controller.value.aspectRatio > 0
+              ? _controller.value.aspectRatio
+              : 16 / 9;
+
+          return Column(
+            children: [
+              Expanded(
+                child: Center(
+                  child: AspectRatio(
+                    aspectRatio: aspectRatio,
+                    child: VideoPlayer(_controller),
+                  ),
+                ),
+              ),
+              _buildControls(),
+            ],
+          );
+        },
       ),
     );
   }
