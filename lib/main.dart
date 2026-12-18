@@ -3251,19 +3251,7 @@ class LiveScreen extends StatelessWidget {
                   return Card(
                     color: panel,
                     child: ListTile(
-                      leading: logo.isNotEmpty
-                          ? ClipRRect(
-                              borderRadius: BorderRadius.circular(6),
-                              child: Image.network(
-                                logo,
-                                width: 42,
-                                height: 42,
-                                fit: BoxFit.cover,
-                                errorBuilder: (_, __, ___) =>
-                                    const Icon(Icons.tv, color: red),
-                              ),
-                            )
-                          : const Icon(Icons.tv, color: red),
+                      leading: ChannelLogo(name: name, logo: logo),
                       title: Text(name),
                       subtitle: category.isNotEmpty
                           ? Text(category)
@@ -3306,6 +3294,85 @@ class LiveScreen extends StatelessWidget {
             ],
           );
         },
+      ),
+    );
+  }
+}
+
+
+// LOGO AUTOMATICO PARA CANALES
+class ChannelLogo extends StatelessWidget {
+  final String name;
+  final String logo;
+
+  const ChannelLogo({
+    super.key,
+    required this.name,
+    required this.logo,
+  });
+
+  Widget _fallback() {
+    final clean = name
+        .split(':')
+        .last
+        .trim()
+        .replaceAll(RegExp(r'[^A-Za-z0-9 ]'), '');
+
+    final words = clean.split(RegExp(r'\s+'))
+        .where((word) => word.isNotEmpty)
+        .toList();
+
+    final initials = words.isEmpty
+        ? 'TV'
+        : words.length == 1
+            ? words.first.substring(0, 1).toUpperCase()
+            : '${words[0][0]}${words[1][0]}'.toUpperCase();
+
+    return Container(
+      width: 42,
+      height: 42,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: const Color(0xFF171717),
+        borderRadius: BorderRadius.circular(7),
+        border: Border.all(color: red.withOpacity(.8), width: 1.3),
+      ),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Text(
+            initials,
+            style: const TextStyle(
+              color: red,
+              fontWeight: FontWeight.w900,
+              fontSize: 16,
+            ),
+          ),
+          const Text(
+            'NEXO',
+            style: TextStyle(
+              color: Colors.white54,
+              fontSize: 6,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (logo.trim().isEmpty) return _fallback();
+
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(7),
+      child: Image.network(
+        logo,
+        width: 42,
+        height: 42,
+        fit: BoxFit.contain,
+        errorBuilder: (_, __, ___) => _fallback(),
       ),
     );
   }
