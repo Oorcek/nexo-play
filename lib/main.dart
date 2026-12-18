@@ -2899,8 +2899,8 @@ class _NexoVideoPlayerScreenState
       await _controller.play();
       if (mounted) setState(() {});
     }).catchError((Object error) {
-      _error = 'No se pudo iniciar la reproducción. '
-          'Comprueba tu conexión o intenta con otra señal.';
+      debugPrint('NEXO_PLAYER_ERROR: $error');
+      _error = 'Error técnico: ${error.runtimeType}\n$error';
       if (mounted) setState(() {});
     });
   }
