@@ -3177,6 +3177,7 @@ class _LiveScreenState extends State<LiveScreen> {
   String _selectedChannel = '';
   String _selectedChannelId = '';
   String _selectedCategory = 'Todas';
+  String _selectedCountry = 'Todos';
   String? _liveError;
 
   bool _restoreAttempted = false;
@@ -3479,7 +3480,16 @@ class _LiveScreenState extends State<LiveScreen> {
               .where((category) => category.isNotEmpty)
               .toSet()
               .toList()
-            ..sort();
+              ..sort();
+
+            final countries = channels
+                .map((channel) => channel['country']?.toString().trim() ?? '')
+                .where((country) => country.isNotEmpty)
+                .toSet()
+                .toList()
+              ..sort();
+
+
 
           final query = _searchController.text.trim().toLowerCase();
 
@@ -3487,11 +3497,13 @@ class _LiveScreenState extends State<LiveScreen> {
             final name = channel['name']?.toString().toLowerCase() ?? '';
             final category = channel['category']?.toString() ?? '';
 
+            final country = channel['country']?.toString().trim() ?? '';
             final matchesName = name.contains(query);
             final matchesCategory = _selectedCategory == 'Todas' ||
                 category == _selectedCategory;
-
-            return matchesName && matchesCategory;
+            final matchesCountry = _selectedCountry == 'Todos' ||
+                country == _selectedCountry;
+            return matchesName && matchesCategory && matchesCountry;
           }).toList();
 
           return Column(
@@ -3567,6 +3579,33 @@ class _LiveScreenState extends State<LiveScreen> {
                   }).toList(),
                 ),
               ),
+              SizedBox(
+                height: 46,
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  children: [
+                    'Todos',
+                    ...countries,
+                  ].map((country) {
+                    return Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      child: ChoiceChip(
+                        label: Text(country),
+                        selected: _selectedCountry == country,
+                        selectedColor: red,
+                        backgroundColor: panel,
+                        onSelected: (_) {
+                          setState(() {
+                            _selectedCountry = country;
+                          });
+                        },
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ),
+
               Expanded(
                 child: filteredChannels.isEmpty
                     ? const Center(
